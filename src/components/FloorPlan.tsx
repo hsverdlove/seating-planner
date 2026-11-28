@@ -1,0 +1,771 @@
+import { useEffect, useRef, useState } from "react";
+import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
+import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
+import { niceScaleFeet } from "../lib/units";
+import { clientToWorld, fitView, zoomAt } from "../lib/view";
+import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
+import { addWall, chairsFor, moveVertex, placeAt, rotateItem, setTableNumber, translateItems } from "../model/ops";
+import type { ProjectDocument, TableItem, Vec, VenueElement } from "../model/types";
+import { useStore, type Viewport } from "../state/store";
+
+type Preview =
+  | { kind: "move"; ids: string[]; dx: number; dy: number; guides: Guide[] }
+  | { kind: "rotate"; id: string; rotation: number }
+  | { kind: "vertex"; index: number; x: number; y: number }
+  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number }
+  | { kind: "underlay"; dx: number; dy: number };
+
+interface Gesture {
+  kind: Preview["kind"] | "pan";
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
+  startWorld: Vec;
+  startView: Viewport;
+  ids: string[];
+  moved: boolean;
+  marqueeOrigin?: Vec;
+  vertex?: number;
+  rotate?: { id: string; cx: number; cy: number; startAngle: number; startRotation: number };
+}
+
+export function FloorPlan() {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const doc = useStore((state) => state.doc);
+  const ui = useStore((state) => state.ui);
+  const [preview, setPreviewState] = useState<Preview | null>(null);
+  const previewRef = useRef<Preview | null>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; zoom: number; panX: number; panY: number; midX: number; midY: number } | null>(null);
+  const space = useRef(false);
+  const fitted = useRef<string | null>(null);
+  const [hover, setHover] = useState<Vec | null>(null);
+
+  const setPreview = (next: Preview | null) => {
+    previewRef.current = next;
+    setPreviewState(next);
+  };
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const observer = new ResizeObserver(() => {
+      const rect = svg.getBoundingClientRect();
+      useStore.getState().patchUi({ canvasSize: { w: rect.width, h: rect.height } });
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (ui.canvasSize.w < 20 || ui.canvasSize.h < 20) return;
+    if (fitted.current === doc.id) return;
+    fitted.current = doc.id;
+    useStore.getState().patchUi({ viewport: fitView(doc.boundary, ui.canvasSize.w, ui.canvasSize.h) });
+  }, [doc.id, doc.boundary, ui.canvasSize.w, ui.canvasSize.h]);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const view = useStore.getState().ui.viewport;
+      const rect = svg.getBoundingClientRect();
+      const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
+      useStore.getState().patchUi({
+        viewport: zoomAt(view, event.clientX - rect.left, event.clientY - rect.top, view.zoom * factor),
+      });
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.code === "Space") space.current = true;
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.code === "Space") space.current = false;
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
+  const view = ui.viewport;
+  const locked = doc.settings.layoutLocked;
+
+  function onPointerDown(event: React.PointerEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
+    if (!svg) return;
+    svg.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size >= 2) {
+      gesture.current = null;
+      setPreview(null);
+      const pts = [...pointers.current.values()];
+      const viewNow = useStore.getState().ui.viewport;
+      pinch.current = {
+        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+        zoom: viewNow.zoom,
+        panX: viewNow.panX,
+        panY: viewNow.panY,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+      };
+      return;
+    }
+    if (pinch.current) return;
+    const state = useStore.getState();
+    const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
+    const target = event.target as Element;
+    const handle = target.closest("[data-handle]")?.getAttribute("data-handle");
+    const vertexAttr = target.closest("[data-vertex]")?.getAttribute("data-vertex");
+    const id = target.closest("[data-id]")?.getAttribute("data-id");
+    const role = target.closest("[data-role]")?.getAttribute("data-role");
+    const locked = state.doc.settings.layoutLocked;
+    const panning = state.ui.tool === "pan" || event.button === 1 || space.current;
+
+    if (state.ui.tool === "calibrate" && state.doc.underlay && !panning) {
+      if (state.ui.calibratePoints.length < 2) {
+        state.patchUi({ calibratePoints: [...state.ui.calibratePoints, point] });
+      }
+      return;
+    }
+    if (state.ui.tool === "place" && state.ui.placeKind && !locked && !panning) {
+      const grid = state.doc.settings.gridSize;
+      const placed = placeAt(state.doc, state.ui.placeKind, {
+        x: snapValue(point.x, grid, state.doc.settings.snap),
+        y: snapValue(point.y, grid, state.doc.settings.snap),
+      });
+      state.commit(() => placed.doc);
+      state.patchUi({ selection: [placed.id], tool: "select", placeKind: null, selectedVertex: null });
+      return;
+    }
+    if (state.ui.tool === "wall" && !locked && !panning) {
+      if (!state.ui.wallStart) {
+        state.patchUi({ wallStart: point });
+      } else {
+        const wall = addWall(state.doc, state.ui.wallStart, point);
+        state.commit(() => wall.doc);
+        state.patchUi({ wallStart: null, selection: [wall.id] });
+      }
+      return;
+    }
+    if (panning) {
+      gesture.current = {
+        kind: "pan",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startWorld: point,
+        startView: state.ui.viewport,
+        ids: [],
+        moved: false,
+      };
+      return;
+    }
+    if (state.ui.mode === "number" && id && state.doc.tables.some((table) => table.id === id)) {
+      const requested = state.ui.numberNext;
+      const tables = setTableNumber(state.doc, id, requested).tables;
+      const assigned = tables.find((table) => table.id === id)?.number;
+      state.commit((current) => setTableNumber(current, id, requested));
+      state.patchUi({
+        selection: [id],
+        selectedVertex: null,
+        numberNext: assigned === 0 ? 1 : (assigned ?? requested) + 1,
+      });
+      return;
+    }
+    if (handle === "rotate" && id && !locked) {
+      const box = itemBox(state.doc, id);
+      if (!box) return;
+      state.patchUi({ selection: [id], selectedVertex: null });
+      gesture.current = {
+        kind: "rotate",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startWorld: point,
+        startView: state.ui.viewport,
+        ids: [id],
+        moved: false,
+        rotate: {
+          id,
+          cx: box.x,
+          cy: box.y,
+          startAngle: Math.atan2(point.y - box.y, point.x - box.x),
+          startRotation: box.rotation,
+        },
+      };
+      return;
+    }
+    if (vertexAttr !== null && vertexAttr !== undefined && !locked) {
+      const index = Number(vertexAttr);
+      state.patchUi({ selection: ["boundary"], selectedVertex: index });
+      gesture.current = {
+        kind: "vertex",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startWorld: point,
+        startView: state.ui.viewport,
+        ids: ["boundary"],
+        moved: false,
+        vertex: index,
+      };
+      return;
+    }
+    if (id && id !== "boundary") {
+      const selection = state.ui.selection;
+      let nextSelection = selection;
+      if (event.shiftKey) nextSelection = selection.includes(id) ? selection.filter((item) => item !== id) : [...selection, id];
+      else if (!selection.includes(id)) nextSelection = [id];
+      state.patchUi({ selection: nextSelection, selectedVertex: null });
+      if (!locked && event.button === 0 && nextSelection.includes(id) && id !== "underlay") {
+        const ids = [id, ...nextSelection.filter((item) => item !== id)];
+        gesture.current = {
+          kind: "move",
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startWorld: point,
+          startView: state.ui.viewport,
+          ids,
+          moved: false,
+        };
+      }
+      if (!locked && id === "underlay" && state.doc.underlay && !state.doc.underlay.locked) {
+        gesture.current = {
+          kind: "underlay",
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startWorld: point,
+          startView: state.ui.viewport,
+          ids: ["underlay"],
+          moved: false,
+        };
+      }
+      return;
+    }
+    if (id === "boundary") {
+      state.patchUi({ selection: ["boundary"], selectedVertex: null });
+      return;
+    }
+    const underlaySelected =
+      state.ui.selection.length === 1 &&
+      state.ui.selection[0] === "underlay" &&
+      state.doc.underlay &&
+      !state.doc.underlay.locked &&
+      !locked;
+    if (underlaySelected) {
+      gesture.current = {
+        kind: "underlay",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startWorld: point,
+        startView: state.ui.viewport,
+        ids: ["underlay"],
+        moved: false,
+      };
+      return;
+    }
+    if (!event.shiftKey && role !== "keep-selection") {
+      state.patchUi({ selection: [], selectedVertex: null });
+    }
+    gesture.current = {
+      kind: "marquee",
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startWorld: point,
+      startView: state.ui.viewport,
+      ids: [],
+      moved: false,
+      marqueeOrigin: point,
+    };
+  }
+
+  function onPointerMove(event: React.PointerEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
+    if (!svg) return;
+    if (pointers.current.has(event.pointerId)) {
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (pinch.current && pointers.current.size >= 2) {
+      const pts = [...pointers.current.values()];
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const rect = svg.getBoundingClientRect();
+      const start = pinch.current;
+      const zoomed = zoomAt(
+        { zoom: start.zoom, panX: start.panX, panY: start.panY },
+        start.midX - rect.left,
+        start.midY - rect.top,
+        start.zoom * (dist / start.dist),
+      );
+      useStore.getState().patchUi({
+        viewport: {
+          zoom: zoomed.zoom,
+          panX: zoomed.panX + (midX - start.midX),
+          panY: zoomed.panY + (midY - start.midY),
+        },
+      });
+      return;
+    }
+    const state = useStore.getState();
+    const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
+    if (state.ui.tool === "wall" || state.ui.tool === "calibrate") setHover(point);
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const moved = Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > 3;
+    if (moved) current.moved = true;
+    if (!current.moved) return;
+    if (current.kind === "pan") {
+      state.patchUi({
+        viewport: {
+          ...current.startView,
+          panX: current.startView.panX + (event.clientX - current.startClientX),
+          panY: current.startView.panY + (event.clientY - current.startClientY),
+        },
+      });
+      return;
+    }
+    if (current.kind === "marquee") {
+      const origin = current.marqueeOrigin ?? current.startWorld;
+      setPreview({ kind: "marquee", x0: origin.x, y0: origin.y, x1: point.x, y1: point.y });
+      return;
+    }
+    if (current.kind === "vertex" && current.vertex !== undefined) {
+      const grid = state.doc.settings.gridSize;
+      setPreview({
+        kind: "vertex",
+        index: current.vertex,
+        x: snapValue(point.x, grid, state.doc.settings.snap),
+        y: snapValue(point.y, grid, state.doc.settings.snap),
+      });
+      return;
+    }
+    if (current.kind === "rotate" && current.rotate) {
+      const info = current.rotate;
+      const angle = Math.atan2(point.y - info.cy, point.x - info.cx);
+      const rotation = snapAngle(
+        info.startRotation + ((angle - info.startAngle) * 180) / Math.PI,
+        15,
+        state.doc.settings.snap,
+      );
+      setPreview({ kind: "rotate", id: info.id, rotation });
+      return;
+    }
+    if (current.kind === "move" || current.kind === "underlay") {
+      let dx = point.x - current.startWorld.x;
+      let dy = point.y - current.startWorld.y;
+      const guides: Guide[] = [];
+      if (current.kind === "move") {
+        const primary = itemBox(state.doc, current.ids[0]);
+        if (primary) {
+          const grid = state.doc.settings.gridSize;
+          if (state.doc.settings.snap) {
+            dx += snapValue(primary.x + dx, grid, true) - (primary.x + dx);
+            dy += snapValue(primary.y + dy, grid, true) - (primary.y + dy);
+          }
+          const bounds = aabbOf({ ...primary, x: primary.x + dx, y: primary.y + dy });
+          const others = [...state.doc.tables, ...state.doc.elements]
+            .map((item) => item.id)
+            .filter((id) => !current.ids.includes(id))
+            .map((id) => itemBox(state.doc, id))
+            .filter((box): box is NonNullable<typeof box> => box !== null)
+            .map((box) => aabbOf(box));
+          const frame = boundaryFrame(state.doc.boundary);
+          others.push({ minX: frame.minX, minY: frame.minY, maxX: frame.maxX, maxY: frame.maxY });
+          const adjust = alignmentAdjust(bounds, others, 8 / state.ui.viewport.zoom);
+          dx += adjust.dx;
+          dy += adjust.dy;
+          guides.push(...adjust.guides);
+        }
+      }
+      setPreview(current.kind === "underlay" ? { kind: "underlay", dx, dy } : { kind: "move", ids: current.ids, dx, dy, guides });
+    }
+  }
+
+  function onPointerUp(event: React.PointerEvent<SVGSVGElement>) {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    gesture.current = null;
+    const snap = previewRef.current;
+    setPreview(null);
+    if (!current.moved || !snap) return;
+    const store = useStore.getState();
+    if (snap.kind === "move") store.commit((currentDoc) => translateItems(currentDoc, snap.ids, snap.dx, snap.dy));
+    if (snap.kind === "underlay") store.commit((currentDoc) => translateItems(currentDoc, ["underlay"], snap.dx, snap.dy));
+    if (snap.kind === "rotate") store.commit((currentDoc) => rotateItem(currentDoc, snap.id, snap.rotation));
+    if (snap.kind === "vertex") store.commit((currentDoc) => moveVertex(currentDoc, snap.index, { x: snap.x, y: snap.y }));
+    if (snap.kind === "marquee") {
+      const minX = Math.min(snap.x0, snap.x1);
+      const maxX = Math.max(snap.x0, snap.x1);
+      const minY = Math.min(snap.y0, snap.y1);
+      const maxY = Math.max(snap.y0, snap.y1);
+      if (maxX - minX < 0.4 && maxY - minY < 0.4) return;
+      const ids = selectableIds(store.doc).filter((id) => {
+        const box = itemBox(store.doc, id);
+        return box !== null && box.x >= minX && box.x <= maxX && box.y >= minY && box.y <= maxY;
+      });
+      store.patchUi({ selection: ids });
+    }
+  }
+
+  function onDoubleClick(event: React.MouseEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
+    const state = useStore.getState();
+    if (!svg || state.doc.settings.layoutLocked) return;
+    const target = event.target as Element;
+    if (target.closest("[data-id]")?.getAttribute("data-id") !== "boundary") return;
+    const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
+    state.commit((current) => {
+      const next = insertOnNearestEdge(current.boundary, point, 1.5);
+      return next ? { ...current, boundary: next } : current;
+    });
+  }
+
+  const visualDoc = applyPreview(doc, preview);
+  const boundary = visualDoc.boundary;
+  const points = boundary.map((point) => `${point.x},${point.y}`).join(" ");
+  const grid = gridLines(view, ui.canvasSize.w, ui.canvasSize.h, doc.settings.gridSize);
+  const selected = new Set(ui.selection);
+  const scaleFeet = niceScaleFeet(view.zoom);
+
+  return (
+    <div className="canvas-wrap">
+      <svg
+        ref={svgRef}
+        className={`floor-svg${ui.tool === "place" || ui.tool === "wall" || ui.tool === "calibrate" ? " placing" : ""}${ui.tool === "pan" ? " panning" : ""}`}
+        role="application"
+        aria-label="Floor plan"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={onDoubleClick}
+      >
+        <rect className="catch" width="100%" height="100%" fill="transparent" />
+        <g transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
+          {visualDoc.underlay && !visualDoc.underlay.hidden && (
+            <image
+              href={visualDoc.underlay.dataUrl}
+              x={visualDoc.underlay.x}
+              y={visualDoc.underlay.y}
+              width={visualDoc.underlay.width}
+              height={visualDoc.underlay.width * (visualDoc.underlay.naturalHeight / visualDoc.underlay.naturalWidth)}
+              opacity={visualDoc.underlay.opacity}
+              pointerEvents="none"
+            />
+          )}
+          <polygon data-role="floor" points={points} className="floor" />
+          <polyline data-id="boundary" points={`${points} ${boundary[0].x},${boundary[0].y}`} className="boundary-hit" />
+          {doc.settings.showGrid && (
+            <g clipPath="url(#room-clip)" pointerEvents="none" className="grid">
+              {grid.xs.map((x) => (
+                <line key={`vx${x}`} x1={x} y1={grid.minY} x2={x} y2={grid.maxY} className={major(x) ? "major" : ""} />
+              ))}
+              {grid.ys.map((y) => (
+                <line key={`hy${y}`} x1={grid.minX} y1={y} x2={grid.maxX} y2={y} className={major(y) ? "major" : ""} />
+              ))}
+            </g>
+          )}
+          <defs>
+            <clipPath id="room-clip">
+              <polygon points={points} />
+            </clipPath>
+          </defs>
+          {visualDoc.elements.map((element) => (
+            <ElementView key={element.id} element={element} zoom={view.zoom} active={selected.has(element.id)} locked={locked} />
+          ))}
+          {visualDoc.tables.map((table) => (
+            <TableView key={table.id} table={table} zoom={view.zoom} active={selected.has(table.id)} locked={locked} />
+          ))}
+          <polygon points={points} className="boundary" pointerEvents="none" />
+          {selected.has("boundary") &&
+            boundary.map((point, index) => (
+              <circle
+                key={`v${index}`}
+                data-id="boundary"
+                data-vertex={index}
+                cx={point.x}
+                cy={point.y}
+                r={7 / view.zoom}
+                className={ui.selectedVertex === index ? "vertex active" : "vertex"}
+              />
+            ))}
+          {preview?.kind === "move" &&
+            preview.guides.map((guide, index) =>
+              guide.axis === "x" ? (
+                <line key={index} x1={guide.at} x2={guide.at} y1={guide.from} y2={guide.to} className="guide" />
+              ) : (
+                <line key={index} y1={guide.at} y2={guide.at} x1={guide.from} x2={guide.to} className="guide" />
+              ),
+            )}
+          {ui.wallStart && hover && <line x1={ui.wallStart.x} y1={ui.wallStart.y} x2={hover.x} y2={hover.y} className="guide" />}
+          {ui.tool === "calibrate" &&
+            ui.calibratePoints.map((point, index) => (
+              <circle key={`cal${index}`} cx={point.x} cy={point.y} r={6 / view.zoom} className="cal-point" />
+            ))}
+          {preview?.kind === "marquee" && (
+            <rect
+              x={Math.min(preview.x0, preview.x1)}
+              y={Math.min(preview.y0, preview.y1)}
+              width={Math.abs(preview.x1 - preview.x0)}
+              height={Math.abs(preview.y1 - preview.y0)}
+              className="marquee"
+            />
+          )}
+          {[...selected].map((id) => {
+            const box = itemBox(visualDoc, id);
+            if (!box) return null;
+            const bounds = aabbOf(box);
+            return (
+              <rect
+                key={`sel${id}`}
+                x={bounds.minX}
+                y={bounds.minY}
+                width={bounds.maxX - bounds.minX}
+                height={bounds.maxY - bounds.minY}
+                className="selection-box"
+                pointerEvents="none"
+              />
+            );
+          })}
+        </g>
+      </svg>
+      <div className="scalebar" style={{ width: Math.max(48, scaleFeet * view.zoom) }}>
+        <span>
+          {scaleFeet} ft
+          {doc.settings.layoutLocked ? " · locked" : ""}
+        </span>
+        <i />
+      </div>
+      {ui.mode === "number" && (
+        <div className="mode-banner">
+          Click tables in order. Next number is {ui.numberNext}.
+          {ui.numberStartAtZero ? " Starting at 0." : " Starting at 1."}
+        </div>
+      )}
+      {ui.tool === "place" && <div className="mode-banner">Click the plan to place it. Esc cancels.</div>}
+      {ui.tool === "wall" && <div className="mode-banner">Click the start of the wall, then the end.</div>}
+      {ui.tool === "calibrate" && (
+        <div className="mode-banner">
+          {ui.calibratePoints.length === 0 ? "Click the first point of a known distance." : "Click the second point."}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function major(value: number): boolean {
+  return Math.abs(value / 5 - Math.round(value / 5)) < 0.001;
+}
+
+function gridLines(view: Viewport, width: number, height: number, step: number) {
+  const minX = (0 - view.panX) / view.zoom;
+  const maxX = (width - view.panX) / view.zoom;
+  const minY = (0 - view.panY) / view.zoom;
+  const maxY = (height - view.panY) / view.zoom;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!(step > 0) || width === 0) return { xs, ys, minX, maxX, minY, maxY };
+  const startX = Math.floor(minX / step) * step;
+  const startY = Math.floor(minY / step) * step;
+  for (let x = startX; x <= maxX + step; x += step) xs.push(Math.round(x * 1000) / 1000);
+  for (let y = startY; y <= maxY + step; y += step) ys.push(Math.round(y * 1000) / 1000);
+  return { xs, ys, minX, maxX, minY, maxY };
+}
+
+function selectableIds(doc: ProjectDocument): string[] {
+  return [...doc.tables.map((table) => table.id), ...doc.elements.map((element) => element.id)];
+}
+
+function applyPreview(doc: ProjectDocument, preview: Preview | null): ProjectDocument {
+  if (!preview) return doc;
+  if (preview.kind === "move") return translateItems(doc, preview.ids, preview.dx, preview.dy);
+  if (preview.kind === "underlay") return translateItems(doc, ["underlay"], preview.dx, preview.dy);
+  if (preview.kind === "rotate") return rotateItem(doc, preview.id, preview.rotation);
+  if (preview.kind === "vertex") return moveVertex(doc, preview.index, { x: preview.x, y: preview.y });
+  return doc;
+}
+
+function TableView({ table, zoom, active, locked }: { table: TableItem; zoom: number; active: boolean; locked: boolean }) {
+  const box = tableBox(table);
+  const over = table.guestIds.length > table.maxCapacity;
+  const chairs = chairsFor(table);
+  const font = Math.max(table.shape === "round" ? 1.15 : 0.8, 14 / zoom);
+  return (
+    <g data-id={table.id} className={active ? "is-active" : undefined} transform={`translate(${table.x} ${table.y}) rotate(${table.rotation})`}>
+      {table.shape === "round" ? (
+        <circle r={box.width / 2 + 1.5} fill="transparent" />
+      ) : (
+        <rect x={-box.width / 2 - 1.2} y={-box.height / 2 - 1.2} width={box.width + 2.4} height={box.height + 2.4} fill="transparent" />
+      )}
+      {chairs.map((chair) => (
+        <ChairGlyph key={chair.index} chair={chair} />
+      ))}
+      {table.shape === "round" && <circle r={table.width / 2} className={over ? "table-top over" : "table-top"} />}
+      {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={over ? "table-top over" : "table-top"} />}
+      {table.shape === "rect" && (
+        <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={over ? "table-top over" : "table-top"} />
+      )}
+      <g transform={`rotate(${-table.rotation})`} pointerEvents="none">
+        <text className="table-number" y={table.name ? -0.08 : 0.08} fontSize={font}>
+          {table.number === null ? "" : table.number}
+        </text>
+        {table.name && (
+          <text className="table-name" y={font * 0.72} fontSize={Math.max(0.55, font * 0.42)}>
+            {table.name}
+          </text>
+        )}
+        {over && (
+          <text className="over-badge" y={font * 1.3} fontSize={Math.max(0.5, font * 0.4)}>
+            {table.guestIds.length}/{table.maxCapacity}
+          </text>
+        )}
+      </g>
+      {!locked && active && (
+        <g>
+          <line className="handle-stem" x1={0} y1={-box.height / 2} x2={0} y2={-box.height / 2 - 1.3} />
+          <circle data-id={table.id} data-handle="rotate" cx={0} cy={-box.height / 2 - 1.3} r={7 / zoom} className="rotate-handle" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+function ChairGlyph({ chair }: { chair: ChairPlacement }) {
+  const w = CHAIR_WIDTH;
+  const d = CHAIR_DEPTH;
+  return (
+    <g className={chair.occupied ? "chair occupied" : "chair"} transform={`translate(${chair.x} ${chair.y}) rotate(${chair.rotation + 90})`} pointerEvents="none">
+      <rect x={-w / 2} y={-d * 0.15} width={w} height={d * 0.62} rx={0.18} />
+      <path d={`M ${-w / 2} ${-d * 0.05} Q 0 ${-d * 0.62} ${w / 2} ${-d * 0.05}`} />
+    </g>
+  );
+}
+
+function ElementView({ element, zoom, active, locked }: { element: VenueElement; zoom: number; active: boolean; locked: boolean }) {
+  if (element.kind === "wall") {
+    return (
+      <g data-id={element.id}>
+        <line x1={element.x1} y1={element.y1} x2={element.x2} y2={element.y2} className="wall-hit" />
+        <line x1={element.x1} y1={element.y1} x2={element.x2} y2={element.y2} className="wall" pointerEvents="none" />
+      </g>
+    );
+  }
+  const rotate = `translate(${element.x} ${element.y}) rotate(${element.rotation})`;
+  const hit = sizeOf(element);
+  return (
+    <g data-id={element.id} className={active ? "is-active" : undefined} transform={rotate}>
+      <rect x={-hit.width / 2} y={-hit.height / 2} width={hit.width} height={hit.height} fill="transparent" />
+      {element.kind === "danceFloor" && element.shape === "circle" && <circle r={element.width / 2} className="dance" />}
+      {element.kind === "danceFloor" && element.shape === "rect" && (
+        <rect x={-element.width / 2} y={-element.height / 2} width={element.width} height={element.height} className="dance" />
+      )}
+      {element.kind === "stage" && <StageGraphic element={element} />}
+      {element.kind === "bar" && (
+        <>
+          <rect x={-element.width / 2} y={-element.height / 2} width={element.width} height={element.height} rx={0.08} className="bar" />
+          <text className="bar-label" fontSize={Math.max(0.7, 12 / zoom)} pointerEvents="none">
+            {element.label}
+          </text>
+        </>
+      )}
+      {element.kind === "door" && <DoorGraphic width={element.width} double={element.double} />}
+      {element.kind === "window" && <WindowGraphic width={element.width} />}
+      {element.kind === "pillar" &&
+        (element.shape === "round" ? (
+          <circle r={element.size / 2} className="pillar" />
+        ) : (
+          <>
+            <rect x={-element.size / 2} y={-element.size / 2} width={element.size} height={element.size} className="pillar" />
+            <circle r={element.size * 0.28} className="pillar-core" pointerEvents="none" />
+          </>
+        ))}
+      {element.kind === "label" && (
+        <text className="plan-label" fontSize={element.fontSize}>
+          {element.text}
+        </text>
+      )}
+      {active && element.kind !== "label" && !locked && (
+        <circle data-id={element.id} data-handle="rotate" cx={0} cy={-sizeOf(element).height / 2 - 1.2} r={7 / zoom} className="rotate-handle" />
+      )}
+    </g>
+  );
+}
+
+function sizeOf(element: Exclude<VenueElement, { kind: "wall" }>): { width: number; height: number } {
+  if (element.kind === "danceFloor") return { width: element.width, height: element.shape === "circle" ? element.width : element.height };
+  if (element.kind === "stage") return stageSize(element);
+  if (element.kind === "bar") return { width: element.width, height: element.height };
+  if (element.kind === "door" || element.kind === "window") return { width: element.width, height: 0.8 };
+  if (element.kind === "pillar") return { width: element.size, height: element.size };
+  return { width: 2, height: element.fontSize };
+}
+
+function StageGraphic({ element }: { element: Extract<VenueElement, { kind: "stage" }> }) {
+  const size = stageSize(element);
+  const cols = element.mode === "decks" ? element.decksX : 1;
+  const rows = element.mode === "decks" ? element.decksY : 1;
+  const cellW = size.width / cols;
+  const cellH = size.height / rows;
+  return (
+    <g className="stage-art" pointerEvents="none">
+      <rect x={-size.width / 2} y={-size.height / 2} width={size.width} height={size.height} className="stage" />
+      {Array.from({ length: cols - 1 }, (_, index) => (
+        <line key={`c${index}`} className="stage-line" x1={-size.width / 2 + cellW * (index + 1)} x2={-size.width / 2 + cellW * (index + 1)} y1={-size.height / 2} y2={size.height / 2} />
+      ))}
+      {Array.from({ length: rows - 1 }, (_, index) => (
+        <line key={`r${index}`} className="stage-line" y1={-size.height / 2 + cellH * (index + 1)} y2={-size.height / 2 + cellH * (index + 1)} x1={-size.width / 2} x2={size.width / 2} />
+      ))}
+      <text className="stage-label" fontSize={Math.min(1.4, cellH * 0.45)}>
+        Stage
+      </text>
+    </g>
+  );
+}
+
+function DoorGraphic({ width, double }: { width: number; double: boolean }) {
+  const leaves = double ? [width / 2, width / 2] : [width];
+  let cursor = -width / 2;
+  return (
+    <g className="door">
+      <line x1={-width / 2} x2={width / 2} y1={0} y2={0} className="door-threshold" />
+      {leaves.map((leaf, index) => {
+        const hinge = cursor;
+        const sign = index === 0 ? 1 : -1;
+        const closedX = hinge + sign * leaf;
+        cursor += leaf;
+        return (
+          <g key={index}>
+            <line x1={hinge} y1={0} x2={hinge} y2={leaf} />
+            <path d={`M ${closedX} 0 A ${leaf} ${leaf} 0 0 ${index === 0 ? 1 : 0} ${hinge} ${leaf}`} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function WindowGraphic({ width }: { width: number }) {
+  return (
+    <g className="window">
+      <rect x={-width / 2} y={-0.45} width={width} height={0.9} />
+      <line x1={-width / 6} x2={-width / 6} y1={-0.45} y2={0.45} />
+      <line x1={width / 6} x2={width / 6} y1={-0.45} y2={0.45} />
+    </g>
+  );
+}
