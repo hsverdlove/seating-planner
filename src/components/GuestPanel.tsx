@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Filter, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { Filter, Plus } from "lucide-react";
 import type { CsvPreview } from "../lib/csv";
 import {
   addGuest,
@@ -61,7 +61,7 @@ export function GuestPanel() {
         aria-label={ui.guestsCollapsed ? "Show guests" : "Hide guests"}
         onClick={() => useStore.getState().patchUi({ guestsCollapsed: !ui.guestsCollapsed })}
       >
-        {ui.guestsCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        {ui.guestsCollapsed ? "»" : "«"}
       </button>
       <button type="button" className="sheet-handle" onClick={() => useStore.getState().patchUi({ guestSheetOpen: false })}>
         <span>Guests</span>

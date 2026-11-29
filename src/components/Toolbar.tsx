@@ -38,6 +38,7 @@ import { isFirebaseConfigured } from "../firebase/config";
 import { markCloudLinked } from "../firebase/links";
 import { patchCloudSession, useCloudSession } from "../firebase/session";
 import { downloadNamedFile, listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile } from "../persistence/db";
+import { openExistingProject } from "../state/open";
 import { useStore } from "../state/store";
 import { AccountButton, SyncStatus } from "./AccountButton";
 import { askAlert, askConfirm, askPrompt } from "./dialogs";
@@ -74,6 +75,7 @@ export function Toolbar() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const cloud = useCloudSession();
   const configured = isFirebaseConfigured();
   const selection = ui.selection.filter((id) => id !== "boundary" && id !== "underlay");
@@ -155,11 +157,8 @@ export function Toolbar() {
         <button type="button" onClick={() => setSettingsOpen(true)}>
           Settings
         </button>
-        <button type="button" onClick={() => imageRef.current?.click()}>
-          Upload plan image
-        </button>
-        <button type="button" onClick={() => void showVenueImage()}>
-          Use venue plan image
+        <button type="button" onClick={() => setTraceOpen(true)}>
+          Trace over an image…
         </button>
       </Menu>
       <AccountButton />
@@ -307,6 +306,37 @@ export function Toolbar() {
       {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
+      {traceOpen && (
+        <Modal label="Trace over an image" onClose={() => setTraceOpen(false)}>
+          <div className="dialog-form">
+            <h2>Trace over an image</h2>
+            <p className="muted">Put a picture under the plan and line the room up with it.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setTraceOpen(false);
+                imageRef.current?.click();
+              }}
+            >
+              Choose an image file…
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTraceOpen(false);
+                void showVenueImage();
+              }}
+            >
+              Use the included venue plan
+            </button>
+            <div className="dialog-actions">
+              <button type="button" onClick={() => setTraceOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {ui.calibratePoints.length === 2 && <DistancePrompt />}
     </header>
   );
@@ -385,7 +415,7 @@ async function loadJson(event: React.ChangeEvent<HTMLInputElement>) {
     void askAlert("That file is not a seating plan.", "Can't open file");
     return;
   }
-  useStore.getState().replace(parsed);
+  openExistingProject(parsed);
 }
 
 async function loadImage(event: React.ChangeEvent<HTMLInputElement>) {
@@ -482,7 +512,7 @@ function Projects({ onClose }: { onClose: () => void }) {
   }, [cloud.user]);
   const openLocal = (id: string) => {
     void loadProject(id).then((loaded) => {
-      if (loaded) useStore.getState().replace(loaded);
+      if (loaded) openExistingProject(loaded);
       onClose();
     });
   };
@@ -491,7 +521,7 @@ function Projects({ onClose }: { onClose: () => void }) {
       if (!loaded) return;
       markCloudLinked(loaded.id);
       patchCloudSession({ linkedId: loaded.id });
-      useStore.getState().replace(loaded);
+      openExistingProject(loaded);
       onClose();
     });
   };

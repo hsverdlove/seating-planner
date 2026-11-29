@@ -9,8 +9,6 @@ import {
   AlignVerticalSpaceBetween,
   FlipHorizontal2,
   FlipVertical2,
-  PanelRightClose,
-  PanelRightOpen,
 } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import { sharedValue } from "../lib/values";
@@ -32,6 +30,7 @@ import {
 import type { TableItem, TableShape, VenueElement } from "../model/types";
 import { formatFeet } from "../lib/units";
 import { useStore } from "../state/store";
+import { DraftNumber } from "./DraftNumber";
 
 export function Properties() {
   const doc = useStore((state) => state.doc);
@@ -49,7 +48,7 @@ export function Properties() {
         aria-label={ui.propertiesCollapsed ? "Show properties" : "Hide properties"}
         onClick={() => useStore.getState().patchUi({ propertiesCollapsed: !ui.propertiesCollapsed })}
       >
-        {ui.propertiesCollapsed ? <PanelRightOpen size={18} /> : <PanelRightClose size={18} />}
+        {ui.propertiesCollapsed ? "«" : "»"}
       </button>
       <button
         type="button"
@@ -263,21 +262,7 @@ function MixedNumber({
   step?: number;
   onCommit: (value: number) => void;
 }) {
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        step={step}
-        placeholder={mixed ? "Mixed" : undefined}
-        value={mixed ? "" : (value ?? "")}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          if (Number.isFinite(next)) onCommit(next);
-        }}
-      />
-    </label>
-  );
+  return <DraftNumber label={label} mixed={mixed} value={value} step={step} onCommit={onCommit} />;
 }
 
 function TableFields({ table }: { table: TableItem }) {
@@ -347,24 +332,8 @@ function TableFields({ table }: { table: TableItem }) {
         </>
       )}
       <div className="split">
-        <label>
-          Min seats
-          <input
-            type="number"
-            min={0}
-            value={table.minCapacity}
-            onChange={(event) => commit((doc) => setTableCapacity(doc, table.id, { minCapacity: Number(event.target.value) }))}
-          />
-        </label>
-        <label>
-          Max seats
-          <input
-            type="number"
-            min={0}
-            value={table.maxCapacity}
-            onChange={(event) => commit((doc) => setTableCapacity(doc, table.id, { maxCapacity: Number(event.target.value) }))}
-          />
-        </label>
+        <DraftNumber label="Min seats" value={table.minCapacity} onCommit={(minCapacity) => commit((doc) => setTableCapacity(doc, table.id, { minCapacity }))} />
+        <DraftNumber label="Max seats" value={table.maxCapacity} onCommit={(maxCapacity) => commit((doc) => setTableCapacity(doc, table.id, { maxCapacity }))} />
       </div>
       <label className="check">
         <input
@@ -384,47 +353,20 @@ function TableFields({ table }: { table: TableItem }) {
         {table.shape === "round" ? `Diameter ${formatFeet(table.width)}` : `${formatFeet(table.width)} by ${formatFeet(table.height)}`}
       </p>
       <div className="split">
-        <label>
-          {table.shape === "round" ? "Diameter (ft)" : "Width (ft)"}
-          <input
-            type="number"
-            min={1}
-            step={0.5}
-            value={round1(table.width)}
-            onChange={(event) => commit((doc) => setTableSize(doc, table.id, { width: Number(event.target.value) }))}
-          />
-        </label>
+        <DraftNumber
+          label={table.shape === "round" ? "Diameter (ft)" : "Width (ft)"}
+          value={round1(table.width)}
+          step={0.5}
+          onCommit={(width) => commit((doc) => setTableSize(doc, table.id, { width }))}
+        />
         {table.shape !== "round" && (
-          <label>
-            Depth (ft)
-            <input
-              type="number"
-              min={1}
-              step={0.5}
-              value={round1(table.height)}
-              onChange={(event) => commit((doc) => setTableSize(doc, table.id, { height: Number(event.target.value) }))}
-            />
-          </label>
+          <DraftNumber label="Depth (ft)" value={round1(table.height)} step={0.5} onCommit={(height) => commit((doc) => setTableSize(doc, table.id, { height }))} />
         )}
       </div>
-      <label>
-        Rotation
-        <input
-          type="number"
-          step={15}
-          value={Math.round(table.rotation)}
-          onChange={(event) => commit((doc) => rotateItem(doc, table.id, Number(event.target.value)))}
-        />
-      </label>
+      <DraftNumber label="Rotation" value={Math.round(table.rotation)} step={15} onCommit={(rotation) => commit((doc) => rotateItem(doc, table.id, rotation))} />
       <div className="split">
-        <label>
-          X (ft)
-          <input type="number" step={0.5} value={round1(table.x)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { x: Number(event.target.value) }))} />
-        </label>
-        <label>
-          Y (ft)
-          <input type="number" step={0.5} value={round1(table.y)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { y: Number(event.target.value) }))} />
-        </label>
+        <DraftNumber label="X (ft)" value={round1(table.x)} step={0.5} onCommit={(x) => commit((doc) => updateTable(doc, table.id, { x }))} />
+        <DraftNumber label="Y (ft)" value={round1(table.y)} step={0.5} onCommit={(y) => commit((doc) => updateTable(doc, table.id, { y }))} />
       </div>
     </section>
   );
@@ -437,21 +379,12 @@ function ElementFields({ element }: { element: VenueElement }) {
     <section className="fields">
       {element.kind !== "wall" && (
         <div className="split">
-          <label>
-            X (ft)
-            <input type="number" step={0.5} value={round1(element.x)} onChange={(event) => patch({ x: Number(event.target.value) })} />
-          </label>
-          <label>
-            Y (ft)
-            <input type="number" step={0.5} value={round1(element.y)} onChange={(event) => patch({ y: Number(event.target.value) })} />
-          </label>
+          <DraftNumber label="X (ft)" value={round1(element.x)} step={0.5} onCommit={(x) => patch({ x })} />
+          <DraftNumber label="Y (ft)" value={round1(element.y)} step={0.5} onCommit={(y) => patch({ y })} />
         </div>
       )}
       {element.kind !== "wall" && element.kind !== "pillar" && (
-        <label>
-          Rotation
-          <input type="number" step={15} value={Math.round(element.rotation)} onChange={(event) => commit((doc) => rotateItem(doc, element.id, Number(event.target.value)))} />
-        </label>
+        <DraftNumber label="Rotation" value={Math.round(element.rotation)} step={15} onCommit={(rotation) => commit((doc) => rotateItem(doc, element.id, rotation))} />
       )}
       {element.kind === "danceFloor" && (
         <>
@@ -482,14 +415,8 @@ function ElementFields({ element }: { element: VenueElement }) {
           </label>
           {element.mode === "decks" ? (
             <div className="split">
-              <label>
-                Decks across
-                <input type="number" min={1} max={12} value={element.decksX} onChange={(event) => patch({ decksX: Number(event.target.value) })} />
-              </label>
-              <label>
-                Decks deep
-                <input type="number" min={1} max={8} value={element.decksY} onChange={(event) => patch({ decksY: Number(event.target.value) })} />
-              </label>
+              <DraftNumber label="Decks across" value={element.decksX} onCommit={(decksX) => patch({ decksX })} />
+              <DraftNumber label="Decks deep" value={element.decksY} onCommit={(decksY) => patch({ decksY })} />
             </div>
           ) : (
             <SizeFields width={element.width} height={element.height} onWidth={(width) => patch({ width })} onHeight={(height) => patch({ height })} />
@@ -507,10 +434,7 @@ function ElementFields({ element }: { element: VenueElement }) {
         </>
       )}
       {(element.kind === "door" || element.kind === "window") && (
-        <label>
-          Width (ft)
-          <input type="number" min={1} step={0.5} value={round1(element.width)} onChange={(event) => patch({ width: Number(event.target.value) })} />
-        </label>
+        <DraftNumber label="Width (ft)" value={round1(element.width)} step={0.5} onCommit={(width) => patch({ width })} />
       )}
       {element.kind === "door" && (
         <label className="check">
@@ -527,30 +451,15 @@ function ElementFields({ element }: { element: VenueElement }) {
               <option value="round">Round</option>
             </select>
           </label>
-          <label>
-            Size (ft)
-            <input type="number" min={0.4} step={0.1} value={round1(element.size)} onChange={(event) => patch({ size: Number(event.target.value) })} />
-          </label>
+          <DraftNumber label="Size (ft)" value={round1(element.size)} step={0.1} onCommit={(size) => patch({ size })} />
         </>
       )}
       {element.kind === "wall" && (
         <div className="split">
-          <label>
-            X1
-            <input type="number" step={0.5} value={round1(element.x1)} onChange={(event) => patch({ x1: Number(event.target.value) })} />
-          </label>
-          <label>
-            Y1
-            <input type="number" step={0.5} value={round1(element.y1)} onChange={(event) => patch({ y1: Number(event.target.value) })} />
-          </label>
-          <label>
-            X2
-            <input type="number" step={0.5} value={round1(element.x2)} onChange={(event) => patch({ x2: Number(event.target.value) })} />
-          </label>
-          <label>
-            Y2
-            <input type="number" step={0.5} value={round1(element.y2)} onChange={(event) => patch({ y2: Number(event.target.value) })} />
-          </label>
+          <DraftNumber label="X1" value={round1(element.x1)} step={0.5} onCommit={(x1) => patch({ x1 })} />
+          <DraftNumber label="Y1" value={round1(element.y1)} step={0.5} onCommit={(y1) => patch({ y1 })} />
+          <DraftNumber label="X2" value={round1(element.x2)} step={0.5} onCommit={(x2) => patch({ x2 })} />
+          <DraftNumber label="Y2" value={round1(element.y2)} step={0.5} onCommit={(y2) => patch({ y2 })} />
         </div>
       )}
       {element.kind === "label" && (
@@ -559,10 +468,7 @@ function ElementFields({ element }: { element: VenueElement }) {
             Text
             <input value={element.text} onChange={(event) => patch({ text: event.target.value })} />
           </label>
-          <label>
-            Size (ft)
-            <input type="number" min={0.4} step={0.1} value={round1(element.fontSize)} onChange={(event) => patch({ fontSize: Number(event.target.value) })} />
-          </label>
+          <DraftNumber label="Size (ft)" value={round1(element.fontSize)} step={0.1} onCommit={(fontSize) => patch({ fontSize })} />
         </>
       )}
     </section>
@@ -584,16 +490,8 @@ function SizeFields({
 }) {
   return (
     <div className="split">
-      <label>
-        {round ? "Diameter (ft)" : "Width (ft)"}
-        <input type="number" min={1} step={0.5} value={round1(width)} onChange={(event) => onWidth(Number(event.target.value))} />
-      </label>
-      {!round && (
-        <label>
-          Depth (ft)
-          <input type="number" min={1} step={0.5} value={round1(height)} onChange={(event) => onHeight(Number(event.target.value))} />
-        </label>
-      )}
+      <DraftNumber label={round ? "Diameter (ft)" : "Width (ft)"} value={round1(width)} step={0.5} onCommit={onWidth} />
+      {!round && <DraftNumber label="Depth (ft)" value={round1(height)} step={0.5} onCommit={onHeight} />}
     </div>
   );
 }
