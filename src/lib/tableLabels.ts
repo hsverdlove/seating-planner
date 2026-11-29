@@ -50,9 +50,9 @@ export interface TableLabelLayout {
 const NUMBER_PX = 26;
 const MINOR_PX = 14;
 const READABLE_NAME_PX = 11;
-/** Widest arc that still reads upright. Past this, the name stays a straight line. */
-const MAX_SPAN = (165 * Math.PI) / 180;
-const MIN_SPAN = 0.7;
+/** Almost the whole circle. Only a name that still will not fit falls back to a straight line. */
+const MAX_SPAN = (300 * Math.PI) / 180;
+const MIN_SPAN = 1.05;
 
 /**
  * Number at the table center. The count is always below it. A round or oval
@@ -74,15 +74,25 @@ export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
 
   let fitted = fitStack(zoom, innerW, innerH, hasName, hasName && !curvedShape, numberText, input);
   let nameCurve: NameCurve | null = null;
+  let curvedSize = fitted.minorSize;
   if (curvedShape) {
-    nameCurve = buildNameCurve(input.width, input.height, name, fitted.minorSize);
+    const preferred = fitted.minorSize;
+    const smaller = Math.max(READABLE_NAME_PX / zoom, preferred * 0.82);
+    for (const size of smaller < preferred - 0.01 ? [preferred, smaller] : [preferred]) {
+      const curve = buildNameCurve(input.width, input.height, name, size);
+      if (curve) {
+        nameCurve = curve;
+        curvedSize = size;
+        break;
+      }
+    }
     if (!nameCurve) fitted = fitStack(zoom, innerW, innerH, hasName, true, numberText, input);
   }
 
   const { numberSize, minorSize } = fitted;
   const gap = Math.max(0.1, numberSize * 0.2);
   const countY = numberSize / 2 + gap + minorSize / 2;
-  let nameSize = minorSize;
+  let nameSize = nameCurve ? curvedSize : minorSize;
   let nameY = -(numberSize / 2 + gap + nameSize / 2);
   let nameOutside = false;
   if (hasName && fitted.park) {
@@ -152,29 +162,50 @@ function fitStack(
 }
 
 function buildNameCurve(width: number, height: number, name: string, nameSize: number): NameCurve | null {
-  const inset = Math.max(nameSize * 0.95, 0.2);
-  const rx = width / 2 - inset;
-  const ry = height / 2 - inset;
-  if (rx < nameSize * 0.55 || ry < nameSize * 0.55) return null;
+  // Sit just outside the rim. A true circle (equal radii) is drawn with cubics:
+  // Chrome lays textPath on an SVG arc with rx == ry along the straight chord.
+  const rx = width / 2 + 0.1;
+  const ry = height / 2 + 0.1;
+  if (rx < nameSize * 0.45 || ry < nameSize * 0.45) return null;
   const textW = Math.max(1, name.length) * CHAR_EM * nameSize;
   const minHalf = MIN_SPAN / 2;
   const maxHalf = MAX_SPAN / 2;
-  if (arcLength(rx, ry, maxHalf) < textW * 1.02) return null;
+  if (arcLength(rx, ry, maxHalf) < textW) return null;
   let half = minHalf;
-  if (arcLength(rx, ry, minHalf) < textW * 1.12) {
+  if (arcLength(rx, ry, minHalf) < textW * 1.08) {
     let lo = minHalf;
     let hi = maxHalf;
     for (let step = 0; step < 18; step += 1) {
       const mid = (lo + hi) / 2;
-      if (arcLength(rx, ry, mid) < textW * 1.12) lo = mid;
+      if (arcLength(rx, ry, mid) < textW * 1.08) lo = mid;
       else hi = mid;
     }
     half = hi;
   }
   const start = arcPoint(rx, ry, -half);
   const end = arcPoint(rx, ry, half);
-  const d = `M ${n(start.x)} ${n(start.y)} A ${n(rx)} ${n(ry)} 0 0 1 ${n(end.x)} ${n(end.y)}`;
-  return { d, apexY: -ry, startX: start.x, endX: end.x, startY: start.y };
+  return { d: curvePath(rx, ry, half), apexY: -ry, startX: start.x, endX: end.x, startY: start.y };
+}
+
+/** Cubic approximation so a circular arc is a real curve, not an `A` command Chrome flattens. */
+function curvePath(rx: number, ry: number, half: number): string {
+  const segments = Math.max(2, Math.ceil((2 * half) / (Math.PI / 2)));
+  const delta = (2 * half) / segments;
+  let d = "";
+  for (let i = 0; i < segments; i += 1) {
+    const a0 = -half + i * delta;
+    const a1 = a0 + delta;
+    const p0 = arcPoint(rx, ry, a0);
+    const p1 = arcPoint(rx, ry, a1);
+    const k = (4 / 3) * Math.tan(delta / 4);
+    const c1x = p0.x + k * rx * Math.cos(a0);
+    const c1y = p0.y + k * ry * Math.sin(a0);
+    const c2x = p1.x - k * rx * Math.cos(a1);
+    const c2y = p1.y - k * ry * Math.sin(a1);
+    if (i === 0) d += `M ${n(p0.x)} ${n(p0.y)}`;
+    d += ` C ${n(c1x)} ${n(c1y)} ${n(c2x)} ${n(c2y)} ${n(p1.x)} ${n(p1.y)}`;
+  }
+  return d;
 }
 
 function arcPoint(rx: number, ry: number, phi: number) {

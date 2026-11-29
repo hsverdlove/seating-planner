@@ -28,7 +28,9 @@ describe("table labels", () => {
     expect(layout.nameCurve!.endX).toBeGreaterThan(0);
     expect(layout.nameCurve!.apexY).toBeLessThan(0);
     expect(layout.nameCurve!.apexY).toBeLessThan(layout.nameCurve!.startY);
-    expect(Math.abs(layout.nameCurve!.apexY)).toBeLessThan(round.height / 2);
+    expect(layout.nameCurve!.d).toContain("C");
+    expect(layout.nameCurve!.apexY).toBeLessThan(-round.height / 2);
+    expect(layout.nameCurve!.apexY).toBeGreaterThan(-round.height / 2 - 0.4);
     expect(layout.nameOutside).toBe(false);
     expect(layout.countText).toBe("14/14");
     expect(layout.countOver).toBe(true);
@@ -38,7 +40,7 @@ describe("table labels", () => {
   it("curves an oval name and keeps a rect name straight", () => {
     const oval = tableLabelLayout({ ...round, shape: "oval", width: 8, height: 5, name: "Patio", seated: 4, maxCapacity: 10 });
     expect(oval.nameCurve).not.toBeNull();
-    expect(oval.nameCurve!.d).toContain("A");
+    expect(oval.nameCurve!.d).toContain("C");
     expect(oval.countText).toBe("4/10");
     expect(oval.countOver).toBe(false);
     const rect = tableLabelLayout({ ...round, shape: "rect", name: "Head", seated: 4, maxCapacity: 10 });
@@ -70,6 +72,17 @@ describe("table labels", () => {
     expect(layout.countText).toBe("2/2");
     expect(layout.countOver).toBe(false);
     expect(layout.countY).toBeGreaterThan(0);
+  });
+
+  it("curves typical round-table names instead of falling back to a straight line", () => {
+    for (const name of ["Family", "College Friends", "Bride's Family"]) {
+      const layout = tableLabelLayout({ ...round, name, seated: 4, maxCapacity: 10 });
+      expect(layout.nameText).toBe(name);
+      expect(layout.nameCurve, name).not.toBeNull();
+      expect(layout.nameCurve!.d).toContain("C");
+      expect(layout.nameCurve!.startX).toBeLessThan(0);
+      expect(layout.nameCurve!.endX).toBeGreaterThan(0);
+    }
   });
 
   it("keeps a name that will not fit the arc, in full and on one straight line", () => {
