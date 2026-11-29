@@ -99,5 +99,15 @@ describe("table labels", () => {
     expect(css).toMatch(/\.table-count\.over[^{]*\{[^}]*fill:\s*#9f2d2d/);
     expect(css).toMatch(/\.table-count \{[^}]*fill:\s*#6f6258/);
     expect(css).not.toMatch(/table-name-curve/);
+    expect(css).toMatch(/\.table-name[\s\S]*paint-order:\s*stroke fill/);
+    expect(css).toMatch(/\.table-name[\s\S]*stroke:\s*white/);
+    expect(css).toMatch(/pointer-events:\s*none/);
+  });
+
+  it("draws the name and the count one pixel smaller than a 14px label, and leaves the number at 26", () => {
+    const layout = tableLabelLayout({ ...round, zoom: 100, seated: 4, maxCapacity: 10 });
+    expect(layout.nameSize * 100).toBeCloseTo(13, 5);
+    expect(layout.countSize * 100).toBeCloseTo(13, 5);
+    expect(layout.numberSize * 100).toBeCloseTo(26, 5);
   });
 });

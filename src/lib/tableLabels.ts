@@ -40,9 +40,9 @@ export interface TableLabelLayout {
   countY: number;
 }
 
-/** Number is a bit under the old 32px target. Name and the seated/total count are smaller. */
+/** Number is a bit under the old 32px target. Name and the seated/total count are one pixel smaller. */
 const NUMBER_PX = 26;
-const MINOR_PX = 14;
+const MINOR_PX = 13;
 const READABLE_NAME_PX = 11;
 
 /**
