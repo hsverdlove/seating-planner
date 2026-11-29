@@ -2,6 +2,10 @@
 
 A visual seating-arrangement planner. The first layout is a ballroom: a floor plan in feet, real table sizes, and tools for numbering tables. Later milestones add guests, seat assignment, and shared editing.
 
+## Milestone 2
+
+Guests are people in groups. Import a CSV with either a `name` column or `name1` through `name6`, plus optional `tags` and `table` columns. See `samples/guests.csv`. The guest list can be searched, filtered by tag or table, and edited (merge, split, rename, delete). A `table` value seats that group at the matching table.
+
 ## Milestone 1
 
 - Scaled SVG floor plan (feet), with a room polygon, 1 ft or 6 in grid, snap, alignment guides, zoom, pan, and a scale bar

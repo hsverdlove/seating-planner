@@ -1,5 +1,5 @@
 import { createId } from "./ids";
-import { SCHEMA_VERSION, type ProjectDocument, type TableItem, type Underlay, type Vec, type VenueElement } from "./types";
+import { SCHEMA_VERSION, type GuestGroup, type Person, type ProjectDocument, type TableItem, type Underlay, type Vec, type VenueElement } from "./types";
 
 export function parseProject(value: unknown): ProjectDocument | null {
   if (!value || typeof value !== "object") return null;
@@ -23,9 +23,40 @@ export function parseProject(value: unknown): ProjectDocument | null {
     underlay: parseUnderlay(raw.underlay),
     tables: raw.tables.map(parseTable).filter((table): table is TableItem => table !== null),
     elements: raw.elements.map(parseElement).filter((element): element is VenueElement => element !== null),
-    people: Array.isArray(raw.people) ? raw.people : [],
-    groups: Array.isArray(raw.groups) ? raw.groups : [],
+    people: Array.isArray(raw.people) ? raw.people.map(parsePerson).filter((person): person is Person => person !== null) : [],
+    groups: Array.isArray(raw.groups) ? raw.groups.map(parseGroup).filter((group): group is GuestGroup => group !== null) : [],
   };
+}
+
+function parsePerson(value: unknown): Person | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<Person>;
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  return {
+    id: raw.id,
+    first: typeof raw.first === "string" ? raw.first : "",
+    last: typeof raw.last === "string" ? raw.last : "",
+    full: typeof raw.full === "string" ? raw.full : "",
+    groupId: typeof raw.groupId === "string" ? raw.groupId : null,
+    tags: stringList(raw.tags),
+  };
+}
+
+function parseGroup(value: unknown): GuestGroup | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<GuestGroup>;
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  return {
+    id: raw.id,
+    memberIds: stringList(raw.memberIds),
+    tags: stringList(raw.tags),
+    displayNameOverride: typeof raw.displayNameOverride === "string" ? raw.displayNameOverride : null,
+    tableId: typeof raw.tableId === "string" ? raw.tableId : null,
+  };
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 function isVec(value: unknown): value is Vec {

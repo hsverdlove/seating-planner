@@ -112,10 +112,13 @@ export function deleteItems(doc: ProjectDocument, ids: string[]): ProjectDocumen
       tables = assignTableNumber(tables, table.id, null) as TableItem[];
     }
   }
+  const keptTables = tables.filter((table) => !idSet.has(table.id));
+  const keptIds = new Set(keptTables.map((table) => table.id));
   return {
     ...doc,
-    tables: tables.filter((table) => !idSet.has(table.id)),
+    tables: keptTables,
     elements: doc.elements.filter((element) => !idSet.has(element.id)),
+    groups: doc.groups.map((group) => (group.tableId && !keptIds.has(group.tableId) ? { ...group, tableId: null } : group)),
   };
 }
 

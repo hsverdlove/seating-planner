@@ -8,6 +8,7 @@ import { createBlankProject, createVenueProject, venueUnderlayPlacement } from "
 import type { TableShape } from "../model/types";
 import { downloadProject, listProjects, loadProject, readImageFile, readJsonFile } from "../persistence/db";
 import { useStore } from "../state/store";
+import { Menu } from "./Menu";
 
 const PLACES: { kind: PlaceKind; label: string }[] = [
   { kind: "table-round", label: "Round table" },
@@ -50,7 +51,6 @@ export function Toolbar() {
   const locked = doc.settings.layoutLocked;
   const fileRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
-  const [addOpen, setAddOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
 
@@ -108,45 +108,23 @@ export function Toolbar() {
       <button type="button" disabled={future === 0} onClick={() => useStore.getState().redo()} title="Redo (Ctrl+Y)">
         Redo
       </button>
-      <div className="menu">
-        <button type="button" className={addOpen ? "active" : ""} disabled={locked} onClick={() => setAddOpen((open) => !open)}>
-          Add
+      <Menu label="Add" disabled={locked}>
+        {PLACES.map((item) => (
+          <button
+            type="button"
+            key={item.kind}
+            onClick={() => useStore.getState().patchUi({ tool: "place", placeKind: item.kind, mode: "layout" })}
+          >
+            {item.label}
+          </button>
+        ))}
+        <button type="button" onClick={() => useStore.getState().patchUi({ tool: "wall", wallStart: null, mode: "layout" })}>
+          Wall
         </button>
-        {addOpen && (
-          <div className="menu-pop" role="menu">
-            {PLACES.map((item) => (
-              <button
-                type="button"
-                key={item.kind}
-                onClick={() => {
-                  setAddOpen(false);
-                  useStore.getState().patchUi({ tool: "place", placeKind: item.kind, mode: "layout" });
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setAddOpen(false);
-                useStore.getState().patchUi({ tool: "wall", wallStart: null, mode: "layout" });
-              }}
-            >
-              Wall
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAddOpen(false);
-                setQuickOpen(true);
-              }}
-            >
-              Quick-add tables…
-            </button>
-          </div>
-        )}
-      </div>
+        <button type="button" onClick={() => setQuickOpen(true)}>
+          Quick-add tables…
+        </button>
+      </Menu>
       <div className="seg" role="group" aria-label="Grid">
         <button
           type="button"
@@ -176,6 +154,13 @@ export function Toolbar() {
         onClick={() => useStore.getState().commit((current) => ({ ...current, settings: { ...current.settings, layoutLocked: !current.settings.layoutLocked } }))}
       >
         {locked ? "Locked" : "Lock"}
+      </button>
+      <button
+        type="button"
+        className={`guests-toggle${ui.guestSheetOpen ? " active" : ""}`}
+        onClick={() => useStore.getState().patchUi({ guestSheetOpen: !ui.guestSheetOpen, sheetOpen: false })}
+      >
+        Guests
       </button>
       <button type="button" onClick={() => zoom(1 / 1.15)} aria-label="Zoom out">
         −

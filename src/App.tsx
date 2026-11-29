@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FloorPlan } from "./components/FloorPlan";
+import { GuestPanel } from "./components/GuestPanel";
 import { Properties } from "./components/Properties";
 import { Toolbar } from "./components/Toolbar";
 import { deleteItems, duplicateItems, moveVertex, translateItems } from "./model/ops";
@@ -123,6 +124,7 @@ export function App() {
   return (
     <div className="app">
       <Toolbar />
+      <GuestPanel />
       <FloorPlan />
       <Properties />
     </div>

@@ -26,6 +26,7 @@ export interface UiState {
   viewport: Viewport;
   canvasSize: { w: number; h: number };
   sheetOpen: boolean;
+  guestSheetOpen: boolean;
   calibratePoints: Vec[];
 }
 
@@ -42,6 +43,7 @@ export function initialUi(): UiState {
     viewport: { panX: 48, panY: 48, zoom: 12 },
     canvasSize: { w: 0, h: 0 },
     sheetOpen: false,
+    guestSheetOpen: false,
     calibratePoints: [],
   };
 }
