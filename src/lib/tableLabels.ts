@@ -17,28 +17,22 @@ export interface TableLabelInput {
   zoom: number;
 }
 
-/** Left-to-right arc over the top of a round or oval table, in table-center feet. */
-export interface NameCurve {
-  d: string;
-  apexY: number;
-  startX: number;
-  endX: number;
-  startY: number;
-}
-
 export interface TableLabelLayout {
   numberText: string;
   numberSize: number;
   numberX: number;
   numberY: number;
+  /** Full name, never cut short. */
   nameText: string | null;
+  /** One or two straight lines. A long single word stays on one line and may pass the table edge. */
+  nameLines: string[];
+  nameLineY: number[];
   nameSize: number;
   nameX: number;
+  /** Y of the line closest to the number. */
   nameY: number;
   /** True when the name is parked outside the shape, on the side without chairs. */
   nameOutside: boolean;
-  /** Set for round and oval names that fit an arc. Otherwise the name is a straight line. */
-  nameCurve: NameCurve | null;
   countText: string;
   countOver: boolean;
   countSize: number;
@@ -50,14 +44,10 @@ export interface TableLabelLayout {
 const NUMBER_PX = 26;
 const MINOR_PX = 14;
 const READABLE_NAME_PX = 11;
-/** Almost the whole circle. Only a name that still will not fit falls back to a straight line. */
-const MAX_SPAN = (300 * Math.PI) / 180;
-const MIN_SPAN = 1.05;
 
 /**
- * Number at the table center. The count is always below it. A round or oval
- * name follows an arc above the center; a rect name stays straight, and a
- * short rect parks that line above the shape.
+ * Number at the table center, count always below it, name in one or two
+ * straight lines above it. A short rect parks the name above the shape.
  */
 export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
   const zoom = Math.max(input.zoom, 0.25);
@@ -70,39 +60,23 @@ export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
   const total = Math.max(input.maxCapacity, input.seated);
   const countText = `${input.seated}/${total}`;
   const countOver = input.seated > input.maxCapacity;
-  const curvedShape = hasName && (input.shape === "round" || input.shape === "oval");
-
-  let fitted = fitStack(zoom, innerW, innerH, hasName, hasName && !curvedShape, numberText, input);
-  let nameCurve: NameCurve | null = null;
-  let curvedSize = fitted.minorSize;
-  if (curvedShape) {
-    const preferred = fitted.minorSize;
-    const smaller = Math.max(READABLE_NAME_PX / zoom, preferred * 0.82);
-    for (const size of smaller < preferred - 0.01 ? [preferred, smaller] : [preferred]) {
-      const curve = buildNameCurve(input.width, input.height, name, size);
-      if (curve) {
-        nameCurve = curve;
-        curvedSize = size;
-        break;
-      }
-    }
-    if (!nameCurve) fitted = fitStack(zoom, innerW, innerH, hasName, true, numberText, input);
-  }
+  const fitted = fitStack(zoom, innerW, innerH, hasName, hasName, numberText, input);
 
   const { numberSize, minorSize } = fitted;
   const gap = Math.max(0.1, numberSize * 0.2);
   const countY = numberSize / 2 + gap + minorSize / 2;
-  let nameSize = nameCurve ? curvedSize : minorSize;
-  let nameY = -(numberSize / 2 + gap + nameSize / 2);
+  let nameSize = minorSize;
   let nameOutside = false;
+  let anchor = -(numberSize / 2 + gap + nameSize / 2);
   if (hasName && fitted.park) {
     nameSize = MINOR_PX / zoom;
-    nameY = -(input.height / 2 + nameSize * 0.8);
+    anchor = -(input.height / 2 + nameSize * 0.35 + nameSize / 2);
     nameOutside = true;
-    nameCurve = null;
-  } else if (nameCurve) {
-    nameY = nameCurve.apexY;
   }
+  const nameLines = hasName ? wrapTableName(name, innerW, nameSize) : [];
+  const lineGap = nameSize * 1.15;
+  const nameLineY = nameLines.map((_, index) => anchor - (nameLines.length - 1 - index) * lineGap);
+  const nameY = nameLineY[nameLineY.length - 1] ?? 0;
 
   return {
     numberText,
@@ -110,17 +84,30 @@ export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
     numberX: 0,
     numberY: 0,
     nameText: hasName ? name : null,
+    nameLines,
+    nameLineY,
     nameSize,
     nameX: 0,
     nameY,
     nameOutside,
-    nameCurve: nameOutside ? null : nameCurve,
     countText,
     countOver,
     countSize: minorSize,
     countX: 0,
     countY,
   };
+}
+
+/** At most two lines, broken on spaces. A word longer than the table stays whole. */
+export function wrapTableName(name: string, maxWidth: number, fontSize: number): string[] {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const widthOf = (text: string) => text.length * CHAR_EM * Math.max(fontSize, 0.01);
+  if (words.length === 1 || widthOf(words.join(" ")) <= maxWidth + 1e-6) return [words.join(" ")];
+  let count = 1;
+  while (count < words.length && widthOf(words.slice(0, count + 1).join(" ")) <= maxWidth + 1e-6) count += 1;
+  const second = words.slice(count).join(" ");
+  return second ? [words.slice(0, count).join(" "), second] : [words.join(" ")];
 }
 
 function fitStack(
@@ -159,71 +146,4 @@ function fitStack(
     minorSize *= scale;
   }
   return { numberSize, minorSize, park };
-}
-
-function buildNameCurve(width: number, height: number, name: string, nameSize: number): NameCurve | null {
-  // Sit just outside the rim. A true circle (equal radii) is drawn with cubics:
-  // Chrome lays textPath on an SVG arc with rx == ry along the straight chord.
-  const rx = width / 2 + 0.1;
-  const ry = height / 2 + 0.1;
-  if (rx < nameSize * 0.45 || ry < nameSize * 0.45) return null;
-  const textW = Math.max(1, name.length) * CHAR_EM * nameSize;
-  const minHalf = MIN_SPAN / 2;
-  const maxHalf = MAX_SPAN / 2;
-  if (arcLength(rx, ry, maxHalf) < textW) return null;
-  let half = minHalf;
-  if (arcLength(rx, ry, minHalf) < textW * 1.08) {
-    let lo = minHalf;
-    let hi = maxHalf;
-    for (let step = 0; step < 18; step += 1) {
-      const mid = (lo + hi) / 2;
-      if (arcLength(rx, ry, mid) < textW * 1.08) lo = mid;
-      else hi = mid;
-    }
-    half = hi;
-  }
-  const start = arcPoint(rx, ry, -half);
-  const end = arcPoint(rx, ry, half);
-  return { d: curvePath(rx, ry, half), apexY: -ry, startX: start.x, endX: end.x, startY: start.y };
-}
-
-/** Cubic approximation so a circular arc is a real curve, not an `A` command Chrome flattens. */
-function curvePath(rx: number, ry: number, half: number): string {
-  const segments = Math.max(2, Math.ceil((2 * half) / (Math.PI / 2)));
-  const delta = (2 * half) / segments;
-  let d = "";
-  for (let i = 0; i < segments; i += 1) {
-    const a0 = -half + i * delta;
-    const a1 = a0 + delta;
-    const p0 = arcPoint(rx, ry, a0);
-    const p1 = arcPoint(rx, ry, a1);
-    const k = (4 / 3) * Math.tan(delta / 4);
-    const c1x = p0.x + k * rx * Math.cos(a0);
-    const c1y = p0.y + k * ry * Math.sin(a0);
-    const c2x = p1.x - k * rx * Math.cos(a1);
-    const c2y = p1.y - k * ry * Math.sin(a1);
-    if (i === 0) d += `M ${n(p0.x)} ${n(p0.y)}`;
-    d += ` C ${n(c1x)} ${n(c1y)} ${n(c2x)} ${n(c2y)} ${n(p1.x)} ${n(p1.y)}`;
-  }
-  return d;
-}
-
-function arcPoint(rx: number, ry: number, phi: number) {
-  return { x: rx * Math.sin(phi), y: -ry * Math.cos(phi) };
-}
-
-function arcLength(rx: number, ry: number, half: number): number {
-  const steps = 24;
-  let length = 0;
-  let prev = arcPoint(rx, ry, -half);
-  for (let i = 1; i <= steps; i += 1) {
-    const next = arcPoint(rx, ry, -half + (2 * half * i) / steps);
-    length += Math.hypot(next.x - prev.x, next.y - prev.y);
-    prev = next;
-  }
-  return length;
-}
-
-function n(value: number): string {
-  return String(Math.round(value * 1000) / 1000);
 }

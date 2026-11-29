@@ -926,7 +926,7 @@ function TableView({
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot, drop)} />
       )}
       <g className="table-labels" transform={`rotate(${-table.rotation})`} pointerEvents="none">
-        <TableName labels={labels} pathId={`table-name-${table.id}`} />
+        <TableName labels={labels} />
         {labels.numberText && (
           <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
             {labels.numberText}

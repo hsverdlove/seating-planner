@@ -166,8 +166,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   font-feature-settings: "tnum";
 }
 .table-number { font-weight: 650; }
-.table-name { fill: #6f6258; white-space: nowrap; }
-.table-name-curve { dominant-baseline: auto; }
+.table-name { fill: #6f6258; }
 .print-plan svg { overflow: visible; }
 .table-count { fill: #6f6258; font-weight: 650; }
 .table-count.over, .over-badge { fill: #9f2d2d; font-weight: 700; }

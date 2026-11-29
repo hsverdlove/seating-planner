@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { tableLabelLayout, type TableLabelInput } from "./tableLabels";
+import { tableLabelLayout, wrapTableName, type TableLabelInput } from "./tableLabels";
 
 const round: TableLabelInput = {
   shape: "round",
@@ -17,43 +17,47 @@ const round: TableLabelInput = {
 };
 
 describe("table labels", () => {
-  it("curves a round name over the center and keeps the number above the count", () => {
-    const layout = tableLabelLayout(round);
-    expect(layout.numberX).toBe(0);
-    expect(layout.numberY).toBe(0);
-    expect(layout.numberSize).toBeLessThan(32 / round.zoom);
-    expect(layout.nameText).toBe("Family");
-    expect(layout.nameCurve).not.toBeNull();
-    expect(layout.nameCurve!.startX).toBeLessThan(0);
-    expect(layout.nameCurve!.endX).toBeGreaterThan(0);
-    expect(layout.nameCurve!.apexY).toBeLessThan(0);
-    expect(layout.nameCurve!.apexY).toBeLessThan(layout.nameCurve!.startY);
-    expect(layout.nameCurve!.d).toContain("C");
-    expect(layout.nameCurve!.apexY).toBeLessThan(-round.height / 2);
-    expect(layout.nameCurve!.apexY).toBeGreaterThan(-round.height / 2 - 0.4);
-    expect(layout.nameOutside).toBe(false);
-    expect(layout.countText).toBe("14/14");
-    expect(layout.countOver).toBe(true);
-    expect(layout.countY).toBeGreaterThan(0);
+  it("keeps a short name on one straight line above the number and the count below", () => {
+    for (const shape of ["round", "oval", "rect"] as const) {
+      const layout = tableLabelLayout({ ...round, shape });
+      expect(layout.numberX).toBe(0);
+      expect(layout.numberY).toBe(0);
+      expect(layout.nameLines).toEqual(["Family"]);
+      expect(layout.nameText).toBe("Family");
+      expect(layout.nameY).toBeLessThan(layout.numberY);
+      expect(layout.nameY + layout.nameSize / 2).toBeLessThan(-layout.numberSize / 2);
+      expect(layout.countText).toBe("14/14");
+      expect(layout.countOver).toBe(true);
+      expect(layout.countY).toBeGreaterThan(0);
+    }
   });
 
-  it("curves an oval name and keeps a rect name straight", () => {
-    const oval = tableLabelLayout({ ...round, shape: "oval", width: 8, height: 5, name: "Patio", seated: 4, maxCapacity: 10 });
-    expect(oval.nameCurve).not.toBeNull();
-    expect(oval.nameCurve!.d).toContain("C");
-    expect(oval.countText).toBe("4/10");
-    expect(oval.countOver).toBe(false);
-    const rect = tableLabelLayout({ ...round, shape: "rect", name: "Head", seated: 4, maxCapacity: 10 });
-    expect(rect.nameCurve).toBeNull();
-    expect(rect.nameText).toBe("Head");
-    expect(rect.nameY).toBeLessThan(0);
-    expect(rect.countText).toBe("4/10");
-    expect(rect.countY).toBeGreaterThan(0);
-    expect(Math.abs(rect.nameY + rect.countY)).toBeLessThan(0.05);
+  it("wraps on spaces into two lines and never cuts a word", () => {
+    expect(wrapTableName("College Friends", 3, 1)).toEqual(["College", "Friends"]);
+    expect(wrapTableName("Bride's Family", 3, 1)).toEqual(["Bride's", "Family"]);
+    expect(wrapTableName("Supercalifragilistic", 2, 1)).toEqual(["Supercalifragilistic"]);
+    const layout = tableLabelLayout({ ...round, name: "College Friends", seated: 4, maxCapacity: 10 });
+    expect(layout.nameLines).toEqual(["College", "Friends"]);
+    expect(layout.nameLines.join(" ")).toBe("College Friends");
+    expect(layout.nameLineY).toHaveLength(2);
+    expect(layout.nameLineY[0]).toBeLessThan(layout.nameLineY[1]);
+    expect(layout.nameLineY[1] + layout.nameSize / 2).toBeLessThan(-layout.numberSize / 2);
+    expect(layout.countText).toBe("4/10");
+    expect(layout.countOver).toBe(false);
+    expect(layout.nameText).not.toContain("…");
   });
 
-  it("parks a sweetheart name above the rect and still counts the seats", () => {
-    const layout = tableLabelLayout({
+  it("puts every extra word on the second line instead of a third", () => {
+    const name = "The Very Long Family Name";
+    const layout = tableLabelLayout({ ...round, name, seated: 4, maxCapacity: 10 });
+    expect(layout.nameLines).toHaveLength(2);
+    expect(layout.nameLines.join(" ")).toBe(name);
+    expect(layout.nameLineY[1]).toBeLessThan(layout.numberY);
+    expect(layout.countY).toBeGreaterThan(layout.numberY);
+  });
+
+  it("parks a sweetheart name above the rect, wrapping a long one clear of the number", () => {
+    const short = tableLabelLayout({
       shape: "rect",
       width: 6,
       height: 2.5,
@@ -64,41 +68,14 @@ describe("table labels", () => {
       maxCapacity: 2,
       zoom: 12,
     });
-    expect(layout.numberY).toBe(0);
-    expect(layout.nameCurve).toBeNull();
-    expect(layout.nameOutside).toBe(true);
-    expect(layout.nameY).toBeLessThan(-2.5 / 2);
-    expect(layout.nameText).toBe("Sweetheart");
-    expect(layout.countText).toBe("2/2");
-    expect(layout.countOver).toBe(false);
-    expect(layout.countY).toBeGreaterThan(0);
-  });
+    expect(short.nameLines).toEqual(["Sweetheart"]);
+    expect(short.nameOutside).toBe(true);
+    expect(short.nameY).toBeLessThan(-2.5 / 2);
+    expect(short.countText).toBe("2/2");
+    expect(short.countOver).toBe(false);
 
-  it("curves typical round-table names instead of falling back to a straight line", () => {
-    for (const name of ["Family", "College Friends", "Bride's Family"]) {
-      const layout = tableLabelLayout({ ...round, name, seated: 4, maxCapacity: 10 });
-      expect(layout.nameText).toBe(name);
-      expect(layout.nameCurve, name).not.toBeNull();
-      expect(layout.nameCurve!.d).toContain("C");
-      expect(layout.nameCurve!.startX).toBeLessThan(0);
-      expect(layout.nameCurve!.endX).toBeGreaterThan(0);
-    }
-  });
-
-  it("keeps a name that will not fit the arc, in full and on one straight line", () => {
-    const name = "The Very Long Family Name That Runs Past The Whole Table";
-    const layout = tableLabelLayout({ ...round, name, seated: 4, maxCapacity: 10 });
-    expect(layout.nameText).toBe(name);
-    expect(layout.nameText).not.toContain("…");
-    expect(layout.nameCurve).toBeNull();
-    expect(layout.nameY).toBeLessThan(layout.numberY);
-    expect(layout.countText).toBe("4/10");
-    expect(layout.countY).toBeGreaterThan(layout.numberY);
-  });
-
-  it("lets a long sweetheart name run past the rectangle on one line", () => {
     const name = "The Very Long Sweetheart Table";
-    const layout = tableLabelLayout({
+    const long = tableLabelLayout({
       shape: "rect",
       width: 6,
       height: 2.5,
@@ -109,12 +86,10 @@ describe("table labels", () => {
       maxCapacity: 2,
       zoom: 12,
     });
-    expect(layout.nameText).toBe(name);
-    expect(layout.nameCurve).toBeNull();
-    expect(layout.nameOutside).toBe(true);
-    expect(layout.nameY).toBeLessThan(-2.5 / 2);
-    expect(layout.numberY).toBe(0);
-    expect(layout.countText).toBe("2/2");
+    expect(long.nameLines).toHaveLength(2);
+    expect(long.nameLines.join(" ")).toBe(name);
+    expect(long.nameLineY[1]).toBeLessThan(-2.5 / 2);
+    expect(long.nameLineY[1] + long.nameSize / 2).toBeLessThan(-long.numberSize / 2);
   });
 
   it("centers digits with central baseline and colors only an overfull count", () => {
@@ -123,5 +98,6 @@ describe("table labels", () => {
     expect(css).toMatch(/\.table-number[\s\S]*tabular-nums/);
     expect(css).toMatch(/\.table-count\.over[^{]*\{[^}]*fill:\s*#9f2d2d/);
     expect(css).toMatch(/\.table-count \{[^}]*fill:\s*#6f6258/);
+    expect(css).not.toMatch(/table-name-curve/);
   });
 });

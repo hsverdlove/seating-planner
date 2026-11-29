@@ -87,7 +87,7 @@ function PrintTable({ doc, table, font }: { doc: ProjectDocument; table: TableIt
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.15} fill="white" stroke="#241c18" strokeWidth={0.18} />
       )}
       <g transform={`rotate(${-table.rotation})`}>
-        <TableName labels={labels} pathId={`print-table-name-${table.id}`} />
+        <TableName labels={labels} />
         {labels.numberText && (
           <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
             {labels.numberText}
