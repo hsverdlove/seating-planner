@@ -2,6 +2,7 @@ import { stageSize } from "../model/measure";
 import type { ProjectDocument, TableItem, VenueElement } from "../model/types";
 import { useStore } from "../state/store";
 import { escortList, planFontFt, planNameLines, planViewBox, rosterByTable } from "../lib/print";
+import { tableLabelLayout } from "../lib/tableLabels";
 
 /** Hidden on screen. The browser print dialog (Save as PDF) shows these pages. */
 export function PrintView() {
@@ -59,16 +60,24 @@ function PlanSheet({ doc }: { doc: ProjectDocument }) {
 }
 
 function PrintTable({ doc, table, font }: { doc: ProjectDocument; table: TableItem; font: number }) {
-  const names = table.guestIds
+  const labels = tableLabelLayout({
+    shape: table.shape,
+    width: table.width,
+    height: table.height,
+    name: table.name,
+    number: table.number,
+    oneSided: table.oneSided,
+    seated: table.guestIds.length,
+    maxCapacity: table.maxCapacity,
+    zoom: 16,
+  });
+  const guestNames = table.guestIds
     .map((id) => doc.people.find((person) => person.id === id)?.full)
     .filter((name): name is string => Boolean(name));
-  const nameSize = Math.min(font, table.width / 8);
-  const gap = nameSize * 1.2;
-  const maxLines = Math.max(1, Math.floor((Math.min(table.width, table.height) * 0.72) / gap) - 1);
-  const lines = planNameLines(names, maxLines);
-  const numberSize = font * 1.2;
-  const block = numberSize + lines.length * gap;
-  const numberY = -block / 2 + numberSize * 0.75;
+  const guestSize = Math.min(font * 0.62, labels.countSize);
+  const usedBelow = labels.countText ? labels.countY + labels.countSize / 2 : labels.numberSize / 2;
+  const room = table.height / 2 - 0.35 - usedBelow;
+  const guestLines = room > guestSize ? planNameLines(guestNames, Math.max(1, Math.floor(room / (guestSize * 1.15)))) : [];
   return (
     <g transform={`translate(${table.x} ${table.y})`}>
       {table.shape === "round" && <circle r={table.width / 2} fill="white" stroke="#241c18" strokeWidth={0.18} />}
@@ -76,20 +85,30 @@ function PrintTable({ doc, table, font }: { doc: ProjectDocument; table: TableIt
       {table.shape === "rect" && (
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.15} fill="white" stroke="#241c18" strokeWidth={0.18} />
       )}
-      <text textAnchor="middle" fontSize={numberSize} fontWeight={700} y={lines.length ? numberY : numberSize * 0.35}>
-        {table.number === null ? "" : table.number}
-      </text>
-      {lines.map((line, index) => (
+      {labels.nameText && (
+        <text className="table-name" x={labels.nameX} y={labels.nameY} fontSize={labels.nameSize}>
+          {labels.nameText}
+        </text>
+      )}
+      {labels.numberText && (
+        <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
+          {labels.numberText}
+        </text>
+      )}
+      {labels.countText && (
+        <text className="over-badge" x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
+          {labels.countText}
+        </text>
+      )}
+      {guestLines.map((line, index) => (
         <text
           key={`${line}-${index}`}
           textAnchor="middle"
-          fontSize={nameSize}
-          y={numberY + gap * (index + 1)}
-          stroke="white"
-          strokeWidth={nameSize * 0.35}
-          paintOrder="stroke"
+          dominantBaseline="central"
+          fontSize={guestSize}
+          y={usedBelow + guestSize * 0.7 + index * guestSize * 1.15}
         >
-          {fitLabel(line, table.width, nameSize)}
+          {fitLabel(line, table.width * 0.85, guestSize)}
         </text>
       ))}
     </g>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
 import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
 import { groupIdForPerson } from "../lib/pack";
+import { tableLabelLayout } from "../lib/tableLabels";
 import { niceScaleFeet } from "../lib/units";
 import { groupDisplayName } from "../model/guests";
 import { seatingSummary } from "../model/seating";
@@ -766,7 +767,17 @@ function TableView({
   const box = tableBox(table);
   const over = table.guestIds.length > table.maxCapacity;
   const chairs = chairsFor(table);
-  const font = Math.min(table.width * 0.5, Math.max(2.6, 32 / zoom));
+  const labels = tableLabelLayout({
+    shape: table.shape,
+    width: table.width,
+    height: table.height,
+    name: table.name,
+    number: table.number,
+    oneSided: table.oneSided,
+    seated: table.guestIds.length,
+    maxCapacity: table.maxCapacity,
+    zoom,
+  });
   const hot = hotTable;
   return (
     <g data-id={table.id} className={active ? "is-active" : undefined} transform={`translate(${table.x} ${table.y}) rotate(${table.rotation})`}>
@@ -787,18 +798,20 @@ function TableView({
       {table.shape === "rect" && (
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot, drop)} />
       )}
-      <g transform={`rotate(${-table.rotation})`} pointerEvents="none">
-        <text className="table-number" y={table.name ? -0.08 : 0.08} fontSize={font}>
-          {table.number === null ? "" : table.number}
-        </text>
-        {table.name && (
-          <text className="table-name" y={font * 0.72} fontSize={Math.max(0.55, font * 0.42)}>
-            {table.name}
+      <g className="table-labels" transform={`rotate(${-table.rotation})`} pointerEvents="none">
+        {labels.nameText && (
+          <text className="table-name" x={labels.nameX} y={labels.nameY} fontSize={labels.nameSize}>
+            {labels.nameText}
           </text>
         )}
-        {over && (
-          <text className="over-badge" y={font * 1.3} fontSize={Math.max(0.5, font * 0.4)}>
-            {table.guestIds.length}/{table.maxCapacity}
+        {labels.numberText && (
+          <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
+            {labels.numberText}
+          </text>
+        )}
+        {labels.countText && (
+          <text className="over-badge" x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
+            {labels.countText}
           </text>
         )}
       </g>
