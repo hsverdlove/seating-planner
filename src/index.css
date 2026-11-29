@@ -258,6 +258,19 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .drag-ghost span + span { color: #f0e6da; }
 .narrow-only { display: none; }
 .menu-name { display: none; padding: 4px 4px 8px; }
+.sign-in {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 36px;
+}
+.sync-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sync-status.synced { color: #3e7d52; }
+.sync-status.offline { color: var(--accent); }
+.avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; display: block; }
+.avatar-fallback { display: grid; place-items: center; background: var(--accent); color: white; font-size: 13px; font-weight: 650; }
+.share-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 .properties {
   background: var(--paper);
@@ -458,6 +471,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; }
   .wide-only { display: none !important; }
   .narrow-only { display: block; }
   .icon-button { width: 44px; height: 44px; }
+  .sign-in { min-height: 44px; }
   .menu-pop button { min-height: 44px; }
   .icon-button.guests-toggle, .icon-button.multi-toggle { display: inline-flex; }
   .pane-toggle { display: none; }

@@ -30,8 +30,11 @@ In Assign mode, drag a group onto a table, or tap a group and then a table. Drag
 npm install
 npm run dev
 npm test
+npm run test:rules
 npm run build
 ```
+
+Cloud sign-in and sharing stay hidden until Firebase is configured. Setup is in [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md).
 
 The dev server and the production build both use the base path `/seating-planner/`. Open the app at `http://localhost:5173/seating-planner/`.
 

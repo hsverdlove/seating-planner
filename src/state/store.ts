@@ -85,6 +85,8 @@ interface Store {
   commit: (recipe: (doc: ProjectDocument) => ProjectDocument) => void;
   setDoc: (recipe: (doc: ProjectDocument) => ProjectDocument) => void;
   replace: (doc: ProjectDocument) => void;
+  /** A remote snapshot. Replaces the plan and clears undo. Does not reset the rest of the UI. */
+  applyRemote: (doc: ProjectDocument) => void;
   undo: () => void;
   redo: () => void;
   patchUi: (patch: Partial<UiState>) => void;
@@ -121,6 +123,12 @@ export const useStore = create<Store>((set) => ({
       doc,
       future: [],
       ui: { ...initialUi(), viewport: state.ui.viewport },
+    })),
+  applyRemote: (doc) =>
+    set(() => ({
+      past: [],
+      doc,
+      future: [],
     })),
   undo: () =>
     set((state) => {

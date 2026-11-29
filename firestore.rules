@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function email() {
+      return request.auth.token.email;
+    }
+
+    function isMember(data) {
+      return signedIn() && email() in data.memberEmails;
+    }
+
+    function isOwner(data) {
+      return signedIn() && email() == data.ownerEmail;
+    }
+
+    function membersStayValid() {
+      return request.resource.data.memberEmails is list
+        && request.resource.data.memberEmails.size() > 0
+        && request.resource.data.memberEmails.size() < 100
+        && request.resource.data.ownerEmail in request.resource.data.memberEmails;
+    }
+
+    match /projects/{projectId} {
+      allow read: if isMember(resource.data);
+
+      allow create: if signedIn()
+        && request.resource.data.ownerEmail == email()
+        && email() in request.resource.data.memberEmails
+        && membersStayValid()
+        && request.resource.data.name is string
+        && request.resource.data.updatedAt is string
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.project is map;
+
+      allow update: if isMember(resource.data)
+        && isMember(request.resource.data)
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && membersStayValid()
+        && request.resource.data.project is map
+        && (
+          request.resource.data.memberEmails == resource.data.memberEmails
+          || isOwner(resource.data)
+        );
+
+      allow delete: if isOwner(resource.data);
+
+      match /presence/{uid} {
+        function project() {
+          return get(/databases/$(database)/documents/projects/$(projectId)).data;
+        }
+
+        allow read: if isMember(project());
+
+        allow create, update: if isMember(project())
+          && request.auth.uid == uid
+          && request.resource.data.email == email()
+          && request.resource.data.updatedAt is string;
+
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+    }
+  }
+}

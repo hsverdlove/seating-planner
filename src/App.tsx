@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AssignDialogs, SeatAssign } from "./components/assign";
+import { CloudSync } from "./components/CloudSync";
 import { DialogHost } from "./components/dialogs";
 import { FloorPlan } from "./components/FloorPlan";
 import { GuestPanel } from "./components/GuestPanel";
@@ -143,6 +144,7 @@ export function App() {
         <FloorPlan />
         <Properties />
       </div>
+      <CloudSync />
       <SeatAssign />
       <AssignDialogs />
       <DialogHost />

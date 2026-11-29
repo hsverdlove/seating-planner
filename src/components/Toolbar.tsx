@@ -33,9 +33,15 @@ import { deleteItems, duplicateItems, quickAddTables, setUnderlay, type PlaceKin
 import { parseProject } from "../model/parse";
 import { createBlankProject, createVenueProject, venueUnderlayPlacement } from "../model/template";
 import type { TableShape } from "../model/types";
+import { loadCloudProject, listCloudProjects, uploadProject } from "../firebase/api";
+import { isFirebaseConfigured } from "../firebase/config";
+import { markCloudLinked } from "../firebase/links";
+import { patchCloudSession, useCloudSession } from "../firebase/session";
 import { downloadNamedFile, listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile } from "../persistence/db";
 import { useStore } from "../state/store";
+import { AccountButton, SyncStatus } from "./AccountButton";
 import { askAlert, askConfirm, askPrompt } from "./dialogs";
+import { ShareDialog } from "./ShareDialog";
 import { Menu } from "./Menu";
 import { Modal } from "./Modal";
 import { SettingsDialog } from "./SettingsDialog";
@@ -67,6 +73,9 @@ export function Toolbar() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const cloud = useCloudSession();
+  const configured = isFirebaseConfigured();
   const selection = ui.selection.filter((id) => id !== "boundary" && id !== "underlay");
 
   const zoom = (factor: number) => {
@@ -103,6 +112,29 @@ export function Toolbar() {
         <button type="button" onClick={() => setProjectsOpen(true)}>
           Recent projects
         </button>
+        {configured && (
+          <button type="button" onClick={() => setShareOpen(true)}>
+            Share
+          </button>
+        )}
+        {configured && cloud.user && cloud.linkedId !== doc.id && (
+          <button
+            type="button"
+            onClick={() => {
+              const user = cloud.user;
+              if (!user) return;
+              void uploadProject(useStore.getState().doc, user)
+                .then(() => {
+                  markCloudLinked(useStore.getState().doc.id);
+                  patchCloudSession({ linkedId: useStore.getState().doc.id });
+                  setShareOpen(true);
+                })
+                .catch(() => void askAlert("That project could not be uploaded. If it already exists, ask the owner to share it.", "Upload failed"));
+            }}
+          >
+            Upload this local project to cloud
+          </button>
+        )}
         <p className="menu-label">Guests</p>
         <button type="button" onClick={() => csvRef.current?.click()}>
           Import guests
@@ -130,6 +162,8 @@ export function Toolbar() {
           Use venue plan image
         </button>
       </Menu>
+      <AccountButton />
+      <SyncStatus />
       <ProjectName name={doc.name} />
       <div className="tool-group" role="group" aria-label="Tools">
         <IconButton
@@ -272,6 +306,7 @@ export function Toolbar() {
       {quickOpen && <QuickAdd onClose={() => setQuickOpen(false)} />}
       {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
       {ui.calibratePoints.length === 2 && <DistancePrompt />}
     </header>
   );
@@ -436,27 +471,56 @@ function QuickAdd({ onClose }: { onClose: () => void }) {
 }
 
 function Projects({ onClose }: { onClose: () => void }) {
+  const cloud = useCloudSession();
   const [rows, setRows] = useState<{ id: string; name: string; updatedAt: string }[]>([]);
+  const [cloudRows, setCloudRows] = useState<{ id: string; name: string; updatedAt: string }[]>([]);
   useEffect(() => {
     void listProjects().then(setRows);
-  }, []);
+    if (cloud.user) {
+      void listCloudProjects(cloud.user.email).then(setCloudRows).catch(() => setCloudRows([]));
+    }
+  }, [cloud.user]);
+  const openLocal = (id: string) => {
+    void loadProject(id).then((loaded) => {
+      if (loaded) useStore.getState().replace(loaded);
+      onClose();
+    });
+  };
+  const openCloud = (id: string) => {
+    void loadCloudProject(id).then((loaded) => {
+      if (!loaded) return;
+      markCloudLinked(loaded.id);
+      patchCloudSession({ linkedId: loaded.id });
+      useStore.getState().replace(loaded);
+      onClose();
+    });
+  };
   return (
     <Modal label="Recent projects" onClose={onClose}>
       <div className="dialog-form">
         <h2>Recent projects</h2>
+        {cloud.user && (
+          <>
+            <p className="menu-label">In the cloud</p>
+            {cloudRows.length === 0 && <p className="muted">No cloud projects yet.</p>}
+            <ul className="project-list">
+              {cloudRows.map((row) => (
+                <li key={row.id}>
+                  <button type="button" onClick={() => openCloud(row.id)}>
+                    <strong>{row.name}</strong>
+                    <span>{row.updatedAt ? new Date(row.updatedAt).toLocaleString() : "Cloud"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <p className="menu-label">On this device</p>
         {rows.length === 0 && <p className="muted">Nothing else is saved in this browser yet.</p>}
         <ul className="project-list">
           {rows.map((row) => (
             <li key={row.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  void loadProject(row.id).then((loaded) => {
-                    if (loaded) useStore.getState().replace(loaded);
-                    onClose();
-                  });
-                }}
-              >
+              <button type="button" onClick={() => openLocal(row.id)}>
                 <strong>{row.name}</strong>
                 <span>{new Date(row.updatedAt).toLocaleString()}</span>
               </button>
