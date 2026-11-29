@@ -25,6 +25,13 @@ describe("Harry's latest feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(screen.queryByRole("button", { name: "Clear project" })).toBeNull();
     expect(screen.getByRole("button", { name: "New project" })).toBeTruthy();
+    const labels = [...document.querySelectorAll(".menu-pop button")].map((button) => button.textContent?.replace(/\s+/g, " ").trim());
+    const recent = labels.indexOf("Recent projects");
+    const print = labels.indexOf("Print…");
+    const share = labels.indexOf("Share");
+    const guests = labels.indexOf("Import guests");
+    expect(print).toBeLessThan(guests);
+    expect(print).toBe(share === -1 ? recent + 1 : share + 1);
   });
 
   it("opens the group dialog from an occupied chair and ignores an empty one", () => {

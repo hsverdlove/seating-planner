@@ -123,6 +123,9 @@ export function Toolbar() {
             Share
           </button>
         )}
+        <button type="button" onClick={() => window.print()}>
+          Print…
+        </button>
         {configured && cloud.user && cloud.linkedId !== doc.id && (
           <button
             type="button"
@@ -154,9 +157,6 @@ export function Toolbar() {
         <p className="menu-label">Plan</p>
         <button type="button" onClick={() => setSettingsOpen(true)}>
           Settings
-        </button>
-        <button type="button" onClick={() => window.print()}>
-          Print…
         </button>
       </Menu>
       <AccountButton />
