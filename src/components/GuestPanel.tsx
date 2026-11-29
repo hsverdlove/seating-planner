@@ -15,6 +15,7 @@ import { useStore } from "../state/store";
 import { GroupDialog } from "./GroupDialog";
 import { ImportDialog } from "./ImportDialog";
 import { Menu } from "./Menu";
+import { Modal } from "./Modal";
 
 export function GuestPanel() {
   const doc = useStore((state) => state.doc);
@@ -140,10 +141,9 @@ export function GuestPanel() {
 function AddGuest({ onClose, onAdd }: { onClose: () => void; onAdd: (full: string) => void }) {
   const [full, setFull] = useState("");
   return (
-    <div className="modal-back" onMouseDown={onClose}>
+    <Modal label="New guest" onClose={onClose}>
       <form
-        className="modal"
-        onMouseDown={(event) => event.stopPropagation()}
+        className="dialog-form"
         onSubmit={(event) => {
           event.preventDefault();
           if (full.trim()) onAdd(full);
@@ -154,15 +154,15 @@ function AddGuest({ onClose, onAdd }: { onClose: () => void; onAdd: (full: strin
           Full name
           <input value={full} onChange={(event) => setFull(event.target.value)} required autoFocus placeholder="Mary Ann Smith" />
         </label>
-        <div className="button-row">
-          <button type="submit" className="primary">
-            Add
-          </button>
+        <div className="dialog-actions">
           <button type="button" onClick={onClose}>
             Cancel
           </button>
+          <button type="submit" className="primary">
+            Add
+          </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

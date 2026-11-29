@@ -73,7 +73,10 @@ type SavePicker = (options: {
 }) => Promise<{ createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }>;
 
 /** Ask for a filename. Uses the system save dialog when the browser has one. */
-export async function saveProjectFile(doc: ProjectDocument): Promise<void> {
+export async function saveProjectFile(
+  doc: ProjectDocument,
+  askFilename: (suggested: string) => Promise<string | null> = async () => null,
+): Promise<void> {
   const suggested = suggestedProjectFilename(doc.name);
   const body = JSON.stringify(doc, null, 2);
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
@@ -91,7 +94,7 @@ export async function saveProjectFile(doc: ProjectDocument): Promise<void> {
       if (error instanceof DOMException && error.name === "AbortError") return;
     }
   }
-  const filename = filenameFromPrompt(window.prompt("Save project as", suggested));
+  const filename = filenameFromPrompt(await askFilename(suggested));
   if (!filename) return;
   downloadNamedFile(filename, body, "application/json");
 }

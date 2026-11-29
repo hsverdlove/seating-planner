@@ -33,7 +33,9 @@ import { createBlankProject, createVenueProject, venueUnderlayPlacement } from "
 import type { TableShape } from "../model/types";
 import { downloadNamedFile, listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile } from "../persistence/db";
 import { useStore } from "../state/store";
+import { askAlert, askConfirm, askPrompt } from "./dialogs";
 import { Menu } from "./Menu";
+import { Modal } from "./Modal";
 import { SettingsDialog } from "./SettingsDialog";
 
 const PLACES: { kind: PlaceKind; label: string; icon: typeof Circle }[] = [
@@ -87,7 +89,7 @@ export function Toolbar() {
         <button type="button" onClick={() => confirmNew("Open the venue template? This plan stays in Recent projects.", () => useStore.getState().replace(createVenueProject()))}>
           New from template
         </button>
-        <button type="button" onClick={() => void saveProjectFile(useStore.getState().doc)}>
+        <button type="button" onClick={() => void saveProjectFile(useStore.getState().doc, (suggested) => askPrompt("Save project as", suggested, "Save project"))}>
           Save project
         </button>
         <button type="button" onClick={() => fileRef.current?.click()}>
@@ -266,7 +268,9 @@ function ProjectName({ name }: { name: string }) {
 }
 
 function confirmNew(message: string, run: () => void) {
-  if (window.confirm(message)) run();
+  void askConfirm(message, { title: "New project", confirmLabel: "Continue" }).then((ok) => {
+    if (ok) run();
+  });
 }
 
 function duplicateSelection() {
@@ -303,7 +307,7 @@ async function loadJson(event: React.ChangeEvent<HTMLInputElement>) {
   if (!file) return;
   const parsed = parseProject(await readJsonFile(file));
   if (!parsed) {
-    window.alert("That file is not a seating plan.");
+    void askAlert("That file is not a seating plan.", "Can't open file");
     return;
   }
   useStore.getState().replace(parsed);
@@ -344,10 +348,9 @@ function QuickAdd({ onClose }: { onClose: () => void }) {
   const [capacity, setCapacity] = useState(10);
   const [oneSided, setOneSided] = useState(false);
   return (
-    <div className="modal-back" onMouseDown={onClose}>
+    <Modal label="Quick-add tables" onClose={onClose}>
       <form
-        className="modal"
-        onMouseDown={(event) => event.stopPropagation()}
+        className="dialog-form"
         onSubmit={(event) => {
           event.preventDefault();
           const result = quickAddTables(useStore.getState().doc, count, shape, capacity, shape === "rect" && oneSided);
@@ -379,16 +382,16 @@ function QuickAdd({ onClose }: { onClose: () => void }) {
             One-sided seating
           </label>
         )}
-        <div className="button-row">
-          <button type="submit" className="primary">
-            Add
-          </button>
+        <div className="dialog-actions">
           <button type="button" onClick={onClose}>
             Cancel
           </button>
+          <button type="submit" className="primary">
+            Add
+          </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -398,8 +401,8 @@ function Projects({ onClose }: { onClose: () => void }) {
     void listProjects().then(setRows);
   }, []);
   return (
-    <div className="modal-back" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+    <Modal label="Recent projects" onClose={onClose}>
+      <div className="dialog-form">
         <h2>Recent projects</h2>
         {rows.length === 0 && <p className="muted">Nothing else is saved in this browser yet.</p>}
         <ul className="project-list">
@@ -420,11 +423,13 @@ function Projects({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ul>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
+        <div className="dialog-actions">
+          <button type="button" className="primary" onClick={onClose}>
+            Close
+          </button>
+        </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -432,9 +437,9 @@ function DistancePrompt() {
   const points = useStore((state) => state.ui.calibratePoints);
   const [feet, setFeet] = useState("10");
   return (
-    <div className="modal-back">
+    <Modal label="Known distance" onClose={() => useStore.getState().patchUi({ calibratePoints: [], tool: "select" })} dismissOnBackdrop={false}>
       <form
-        className="modal"
+        className="dialog-form"
         onSubmit={(event) => {
           event.preventDefault();
           const distance = Number(feet);
@@ -449,15 +454,15 @@ function DistancePrompt() {
           Feet
           <input type="number" min={0.1} step={0.1} value={feet} onChange={(event) => setFeet(event.target.value)} autoFocus />
         </label>
-        <div className="button-row">
-          <button type="submit" className="primary">
-            Set scale
-          </button>
+        <div className="dialog-actions">
           <button type="button" onClick={() => useStore.getState().patchUi({ calibratePoints: [], tool: "select" })}>
             Cancel
           </button>
+          <button type="submit" className="primary">
+            Set scale
+          </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

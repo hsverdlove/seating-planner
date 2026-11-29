@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DialogHost } from "./components/dialogs";
 import { FloorPlan } from "./components/FloorPlan";
 import { GuestPanel } from "./components/GuestPanel";
 import { Properties } from "./components/Properties";
@@ -122,12 +123,15 @@ export function App() {
   }, []);
 
   return (
-    <div className={`app${guestsCollapsed ? " guests-collapsed" : ""}${propertiesCollapsed ? " props-collapsed" : ""}`}>
-      <Toolbar />
-      <GuestPanel />
-      <FloorPlan />
-      <Properties />
-    </div>
+    <>
+      <div className={`app${guestsCollapsed ? " guests-collapsed" : ""}${propertiesCollapsed ? " props-collapsed" : ""}`}>
+        <Toolbar />
+        <GuestPanel />
+        <FloorPlan />
+        <Properties />
+      </div>
+      <DialogHost />
+    </>
   );
 }
 

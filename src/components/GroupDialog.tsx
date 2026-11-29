@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Split, Trash2 } from "lucide-react";
+import { Plus, Split, Tag, Trash2 } from "lucide-react";
 import {
   addGuest,
   assignGroupTable,
@@ -17,132 +17,176 @@ import {
 } from "../model/guests";
 import type { GuestGroup, Person } from "../model/types";
 import { useStore } from "../state/store";
+import { askConfirm } from "./dialogs";
+import { Modal } from "./Modal";
 
 export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: () => void }) {
   const doc = useStore((state) => state.doc);
   const people = membersOf(doc, group);
-  const automatic = groupDisplayName({ ...doc, groups: doc.groups.map((item) => (item.id === group.id ? { ...item, displayNameOverride: null } : item)) }, group);
+  const automatic = groupDisplayName(
+    { ...doc, groups: doc.groups.map((item) => (item.id === group.id ? { ...item, displayNameOverride: null } : item)) },
+    group,
+  );
   const custom = group.displayNameOverride !== null;
+  const currentName = groupDisplayName(doc, group) || "this group";
   const numbered = doc.tables.filter((table) => table.number !== null).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const [merging, setMerging] = useState(false);
+  const [mergeTarget, setMergeTarget] = useState("");
   const [adding, setAdding] = useState("");
+  const [showGroupTags, setShowGroupTags] = useState(false);
+  const [showGuestTags, setShowGuestTags] = useState(false);
   const alone = people.length < 2;
+  const others = doc.groups.filter((item) => item.id !== group.id);
 
   return (
-    <div className="modal-back" onMouseDown={onClose}>
-      <div className="modal group-dialog" role="dialog" aria-label="Group" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="name-row">
-          <input
-            aria-label="Group name"
-            readOnly={!custom}
-            value={custom ? group.displayNameOverride ?? "" : automatic}
-            onChange={(event) => useStore.getState().commit((current) => setGroupOverride(current, group.id, event.target.value))}
-          />
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={custom}
-              onChange={(event) =>
-                useStore.getState().commit((current) => setGroupOverride(current, group.id, event.target.checked ? automatic : null))
-              }
-            />
-            Custom
-          </label>
-        </div>
-        <TagEditor
-          label="Group tags"
-          tags={group.tags}
-          onChange={(tags) => useStore.getState().commit((current) => setGroupTags(current, group.id, tags))}
+    <Modal className="group-dialog" label="Group" onClose={onClose}>
+      <div className="name-row">
+        <input
+          aria-label="Group name"
+          readOnly={!custom}
+          value={custom ? group.displayNameOverride ?? "" : automatic}
+          onChange={(event) => useStore.getState().commit((current) => setGroupOverride(current, group.id, event.target.value))}
         />
-        <label>
-          Table
-          <select
-            aria-label="Assigned table"
-            value={group.tableId ?? ""}
-            onChange={(event) => useStore.getState().commit((current) => assignGroupTable(current, group.id, event.target.value || null))}
-          >
-            <option value="">Unassigned</option>
-            {numbered.map((table) => (
-              <option key={table.id} value={table.id}>
-                Table {table.number}
-                {table.name ? ` · ${table.name}` : ""}
-              </option>
-            ))}
-          </select>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={custom}
+            onChange={(event) =>
+              useStore.getState().commit((current) => setGroupOverride(current, group.id, event.target.checked ? automatic : null))
+            }
+          />
+          Custom
         </label>
-        <ul className="member-list">
-          {people.map((person) => (
-            <MemberRow key={person.id} person={person} alone={alone} />
+        <button
+          type="button"
+          className={`icon-button${showGroupTags ? " active" : ""}`}
+          title={showGroupTags ? "Hide group tags" : "Show group tags"}
+          aria-label={showGroupTags ? "Hide group tags" : "Show group tags"}
+          aria-pressed={showGroupTags}
+          onClick={() => setShowGroupTags((value) => !value)}
+        >
+          <Tag size={16} />
+        </button>
+      </div>
+      {showGroupTags && (
+        <TagEditor label="Group tags" tags={group.tags} onChange={(tags) => useStore.getState().commit((current) => setGroupTags(current, group.id, tags))} />
+      )}
+      <label>
+        Table
+        <select
+          aria-label="Assigned table"
+          value={group.tableId ?? ""}
+          onChange={(event) => useStore.getState().commit((current) => assignGroupTable(current, group.id, event.target.value || null))}
+        >
+          <option value="">Unassigned</option>
+          {numbered.map((table) => (
+            <option key={table.id} value={table.id}>
+              Table {table.number}
+              {table.name ? ` · ${table.name}` : ""}
+            </option>
           ))}
-        </ul>
-        <form
-          className="inline-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!adding.trim()) return;
-            useStore.getState().commit((current) => addGuest(current, { full: adding, groupId: group.id }));
-            setAdding("");
+        </select>
+      </label>
+      <div className="member-head">
+        <span className="field-label">Guests</span>
+        <button
+          type="button"
+          className={`icon-button${showGuestTags ? " active" : ""}`}
+          title={showGuestTags ? "Hide guest tags" : "Show guest tags"}
+          aria-label={showGuestTags ? "Hide guest tags" : "Show guest tags"}
+          aria-pressed={showGuestTags}
+          onClick={() => setShowGuestTags((value) => !value)}
+        >
+          <Tag size={16} />
+        </button>
+        {!alone && <span className="action-slot" aria-hidden="true" />}
+      </div>
+      <ul className="member-list">
+        {people.map((person) => (
+          <MemberRow key={person.id} person={person} alone={alone} showTags={showGuestTags} />
+        ))}
+      </ul>
+      <form
+        className="inline-add"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!adding.trim()) return;
+          useStore.getState().commit((current) => addGuest(current, { full: adding, groupId: group.id }));
+          setAdding("");
+        }}
+      >
+        <input aria-label="New guest name" placeholder="Add a name" value={adding} onChange={(event) => setAdding(event.target.value)} />
+        <button type="submit" className="icon-button" title="Add to group" aria-label="Add to group">
+          <Plus size={18} />
+        </button>
+      </form>
+      <div className="dialog-actions">
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            void askConfirm(`Delete ${currentName} and everyone in it?`, { title: "Delete group", confirmLabel: "Delete", danger: true }).then((ok) => {
+              if (!ok) return;
+              useStore.getState().commit((current) => deleteGroup(current, group.id));
+              onClose();
+            });
           }}
         >
-          <input aria-label="New guest name" placeholder="Add a name" value={adding} onChange={(event) => setAdding(event.target.value)} />
-          <button type="submit" className="icon-button" title="Add to group" aria-label="Add to group">
-            <Plus size={18} />
-          </button>
-        </form>
-        <div className="dialog-actions">
-          <button
-            type="button"
-            className="danger"
-            onClick={() => {
-              if (window.confirm(`Delete ${automatic || "this group"} and everyone in it?`)) {
-                useStore.getState().commit((current) => deleteGroup(current, group.id));
-                onClose();
-              }
+          Delete
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMergeTarget("");
+            setMerging(true);
+          }}
+        >
+          Merge...
+        </button>
+        <button type="button" className="primary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {merging && (
+        <Modal label="Merge group" onClose={() => setMerging(false)}>
+          <form
+            className="dialog-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!mergeTarget) return;
+              useStore.getState().commit((current) => mergeGroups(current, [mergeTarget, group.id]));
+              setMerging(false);
+              onClose();
             }}
           >
-            Delete
-          </button>
-          <button type="button" onClick={() => setMerging((value) => !value)}>
-            Merge
-          </button>
-          <button type="button" className="primary" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        {merging && (
-          <label>
-            Merge another group into this one
-            <select
-              aria-label="Group to merge"
-              defaultValue=""
-              onChange={(event) => {
-                const other = event.target.value;
-                if (!other) return;
-                const otherGroup = doc.groups.find((item) => item.id === other);
-                const otherName = otherGroup ? groupDisplayName(doc, otherGroup) : "that group";
-                if (window.confirm(`Merge ${otherName} into this group?`)) {
-                  useStore.getState().commit((current) => mergeGroups(current, [group.id, other]));
-                  setMerging(false);
-                }
-              }}
-            >
-              <option value="">Choose a group…</option>
-              {doc.groups
-                .filter((item) => item.id !== group.id)
-                .map((item) => (
+            <h2>Merge</h2>
+            <label>
+              Select group to merge {currentName} into:
+              <select aria-label="Group to merge into" value={mergeTarget} onChange={(event) => setMergeTarget(event.target.value)}>
+                <option value="">Choose a group…</option>
+                {others.map((item) => (
                   <option key={item.id} value={item.id}>
                     {groupDisplayName(doc, item) || "Empty group"}
                   </option>
                 ))}
-            </select>
-          </label>
-        )}
-      </div>
-    </div>
+              </select>
+            </label>
+            <div className="dialog-actions">
+              <button type="button" onClick={() => setMerging(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={!mergeTarget}>
+                OK
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </Modal>
   );
 }
 
-function MemberRow({ person, alone }: { person: Person; alone: boolean }) {
+function MemberRow({ person, alone, showTags }: { person: Person; alone: boolean; showTags: boolean }) {
   return (
     <li>
       <div className="member-line">
@@ -164,9 +208,9 @@ function MemberRow({ person, alone }: { person: Person; alone: boolean }) {
               title="Split into a new group"
               aria-label={`Split ${person.full} into a new group`}
               onClick={() => {
-                if (window.confirm(`Split ${person.full} into a new group?`)) {
-                  useStore.getState().commit((current) => splitPeople(current, [person.id]));
-                }
+                void askConfirm(`Split ${person.full} into a new group?`, { title: "Split guest", confirmLabel: "Split" }).then((ok) => {
+                  if (ok) useStore.getState().commit((current) => splitPeople(current, [person.id]));
+                });
               }}
             >
               <Split size={16} />
@@ -177,9 +221,9 @@ function MemberRow({ person, alone }: { person: Person; alone: boolean }) {
               title="Delete guest"
               aria-label={`Delete ${person.full}`}
               onClick={() => {
-                if (window.confirm(`Delete ${person.full}?`)) {
-                  useStore.getState().commit((current) => deletePerson(current, person.id));
-                }
+                void askConfirm(`Delete ${person.full}?`, { title: "Delete guest", confirmLabel: "Delete", danger: true }).then((ok) => {
+                  if (ok) useStore.getState().commit((current) => deletePerson(current, person.id));
+                });
               }}
             >
               <Trash2 size={16} />
@@ -187,11 +231,13 @@ function MemberRow({ person, alone }: { person: Person; alone: boolean }) {
           </>
         )}
       </div>
-      <TagEditor
-        label={`Tags for ${person.full}`}
-        tags={person.tags}
-        onChange={(tags) => useStore.getState().commit((current) => setPersonTags(current, person.id, tags))}
-      />
+      {showTags && (
+        <TagEditor
+          label={`Tags for ${person.full}`}
+          tags={person.tags}
+          onChange={(tags) => useStore.getState().commit((current) => setPersonTags(current, person.id, tags))}
+        />
+      )}
     </li>
   );
 }
@@ -199,7 +245,13 @@ function MemberRow({ person, alone }: { person: Person; alone: boolean }) {
 export function TagEditor({ label, tags, onChange }: { label: string; tags: string[]; onChange: (tags: string[]) => void }) {
   const all = collectTags(useStore((state) => state.doc));
   const [draft, setDraft] = useState("");
+  const [picked, setPicked] = useState("");
   const available = all.filter((tag) => !tags.some((item) => item.toLocaleLowerCase() === tag.toLocaleLowerCase()));
+  const addPicked = () => {
+    if (!picked) return;
+    onChange([...tags, picked]);
+    setPicked("");
+  };
   return (
     <div className="tag-editor">
       <span className="field-label">{label}</span>
@@ -215,14 +267,19 @@ export function TagEditor({ label, tags, onChange }: { label: string; tags: stri
       </div>
       <div className="tag-add">
         {available.length > 0 && (
-          <select aria-label={`${label}: existing`} value="" onChange={(event) => event.target.value && onChange([...tags, event.target.value])}>
-            <option value="">Add existing tag…</option>
-            {available.map((tag) => (
-              <option key={tag} value={tag}>
-                {tag}
-              </option>
-            ))}
-          </select>
+          <>
+            <select aria-label={`${label}: existing`} value={picked} onChange={(event) => setPicked(event.target.value)}>
+              <option value="">Existing tag…</option>
+              {available.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="icon-button" title="Add selected tag" aria-label={`Add selected ${label}`} disabled={!picked} onClick={addPicked}>
+              <Plus size={16} />
+            </button>
+          </>
         )}
         <form
           onSubmit={(event) => {

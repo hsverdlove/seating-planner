@@ -3,6 +3,7 @@ import { displayName } from "../lib/names";
 import type { CsvPreview } from "../lib/csv";
 import { applyGuestImport, plannedNumbers } from "../model/guests";
 import { useStore } from "../state/store";
+import { Modal } from "./Modal";
 
 export function ImportDialog({ preview, onClose }: { preview: CsvPreview; onClose: () => void }) {
   const doc = useStore((state) => state.doc);
@@ -13,10 +14,9 @@ export function ImportDialog({ preview, onClose }: { preview: CsvPreview; onClos
   const people = preview.groups.reduce((sum, group) => sum + group.members.length, 0);
 
   return (
-    <div className="modal-back" onMouseDown={onClose}>
+    <Modal className="import-modal" label="Import guests" onClose={onClose}>
       <form
-        className="modal import-modal"
-        onMouseDown={(event) => event.stopPropagation()}
+        className="dialog-form"
         onSubmit={(event) => {
           event.preventDefault();
           useStore.getState().commit((current) => applyGuestImport(current, preview, createMissing && missing.length > 0));
@@ -70,15 +70,15 @@ export function ImportDialog({ preview, onClose }: { preview: CsvPreview; onClos
             </li>
           ))}
         </ul>
-        <div className="button-row">
-          <button type="submit" className="primary" disabled={preview.groups.length === 0}>
-            Import
-          </button>
+        <div className="dialog-actions">
           <button type="button" onClick={onClose}>
             Cancel
           </button>
+          <button type="submit" className="primary" disabled={preview.groups.length === 0}>
+            Import
+          </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
