@@ -172,9 +172,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .chair path { fill: none; stroke: #241c18; stroke-width: 1.35; vector-effect: non-scaling-stroke; }
 .chair.occupied rect { fill: #7dbe8a; stroke: #3e7d52; }
 .chair.occupied path { stroke: #3e7d52; }
-.chair.hot rect { stroke: #1d4e89; stroke-width: 3.2; }
-.chair.hot.occupied rect { fill: #2f9d57; }
-.chair.hot path { stroke: #1d4e89; stroke-width: 2.4; }
+.chair.hot rect,
+.chair.picked rect { stroke: #1d4e89; stroke-width: 3.2; }
+.chair.hot.occupied rect,
+.chair.picked.occupied rect { fill: #2f9d57; }
+.chair.hot path,
+.chair.picked path { stroke: #1d4e89; stroke-width: 2.4; }
 .table-top.hot { stroke: #1d4e89; stroke-width: 3; }
 .plan-tip {
   position: absolute;
@@ -621,4 +624,12 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; }
   .print-root { display: block !important; }
   .print-plan { break-inside: avoid; break-after: page; }
   .print-lists { break-before: page; }
+  .chair.picked rect,
+  .chair.hot rect { fill: #fffdf8; stroke: #241c18; stroke-width: 1.25; }
+  .chair.picked.occupied rect,
+  .chair.hot.occupied rect { fill: #7dbe8a; stroke: #3e7d52; }
+  .chair.picked path,
+  .chair.hot path { stroke: #241c18; stroke-width: 1.35; }
+  .chair.picked.occupied path,
+  .chair.hot.occupied path { stroke: #3e7d52; }
 }

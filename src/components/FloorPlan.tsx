@@ -160,6 +160,8 @@ export function FloorPlan() {
     }
     if (pinch.current) return;
     const state = useStore.getState();
+    // A group highlight belongs to the guest list. Any press on the plan dismisses it.
+    if (state.ui.selectedGroupId) state.patchUi({ selectedGroupId: null });
     const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
     const target = event.target as Element;
     pressHit.current = event.button === 0 && target instanceof Element ? describePress(target, event.clientX, event.clientY) : null;
@@ -629,6 +631,8 @@ export function FloorPlan() {
   const scaleFeet = niceScaleFeet(view.zoom);
   const hotGroup =
     tip?.kind === "chair" ? groupIdForPerson(visualDoc, visualDoc.tables.find((item) => item.id === tip.id)?.guestIds[tip.chair] ?? "") : null;
+  const selectedGroup = ui.selectedGroupId ? visualDoc.groups.find((group) => group.id === ui.selectedGroupId) : undefined;
+  const pickedGroup = selectedGroup?.tableId ? selectedGroup.id : null;
 
   return (
     <div className="canvas-wrap">
@@ -686,6 +690,7 @@ export function FloorPlan() {
               hotTable={tip?.kind === "table" && tip.id === table.id}
               hotGroup={hotGroup}
               hotChair={tip?.kind === "chair" && tip.id === table.id ? tip.chair : null}
+              pickedGroup={pickedGroup}
               drop={ui.seatDrag?.overKind === "table" && ui.seatDrag.overId === table.id}
             />
           ))}
@@ -862,6 +867,7 @@ function TableView({
   hotTable,
   hotGroup,
   hotChair,
+  pickedGroup,
   drop,
 }: {
   table: TableItem;
@@ -871,6 +877,7 @@ function TableView({
   hotTable: boolean;
   hotGroup: string | null;
   hotChair: number | null;
+  pickedGroup: string | null;
   drop: boolean;
 }) {
   const box = tableBox(table);
@@ -900,7 +907,17 @@ function TableView({
         const personId = table.guestIds[chair.index];
         const groupId = personId ? groupIdForPerson(doc, personId) : null;
         const inGroup = Boolean(groupId && groupId === hotGroup);
-        return <ChairGlyph key={chair.index} tableId={table.id} chair={chair} groupId={groupId} hot={inGroup || chair.index === hotChair} />;
+        const picked = Boolean(groupId && groupId === pickedGroup);
+        return (
+          <ChairGlyph
+            key={chair.index}
+            tableId={table.id}
+            chair={chair}
+            groupId={groupId}
+            hot={inGroup || chair.index === hotChair}
+            picked={picked}
+          />
+        );
       })}
       {table.shape === "round" && <circle r={table.width / 2} className={topClass(over, hot, drop)} />}
       {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={topClass(over, hot, drop)} />}
@@ -953,7 +970,19 @@ function SummaryBar() {
   );
 }
 
-function ChairGlyph({ tableId, chair, groupId, hot }: { tableId: string; chair: ChairPlacement; groupId: string | null; hot: boolean }) {
+function ChairGlyph({
+  tableId,
+  chair,
+  groupId,
+  hot,
+  picked,
+}: {
+  tableId: string;
+  chair: ChairPlacement;
+  groupId: string | null;
+  hot: boolean;
+  picked: boolean;
+}) {
   const w = CHAIR_WIDTH;
   const d = CHAIR_DEPTH;
   return (
@@ -961,7 +990,7 @@ function ChairGlyph({ tableId, chair, groupId, hot }: { tableId: string; chair: 
       data-id={tableId}
       data-chair={chair.index}
       data-group={groupId ?? ""}
-      className={["chair", chair.occupied ? "occupied" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
+      className={["chair", chair.occupied ? "occupied" : "", hot ? "hot" : "", picked ? "picked" : ""].filter(Boolean).join(" ")}
       transform={`translate(${chair.x} ${chair.y}) rotate(${chair.rotation + 90})`}
     >
       <circle className="chair-target" r={Math.max(w, d) * 1.15} fill="transparent" />

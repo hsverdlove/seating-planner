@@ -142,7 +142,8 @@ export function GuestPanel() {
                     dragged.current = false;
                     return;
                   }
-                  useStore.getState().patchUi({ selectedGroupId: group.id });
+                  const current = useStore.getState().ui.selectedGroupId;
+                  useStore.getState().patchUi({ selectedGroupId: current === group.id ? null : group.id });
                 }}
                 onDoubleClick={() => useStore.getState().patchUi({ editingGroupId: group.id })}
                 onMouseEnter={() => setHover({ id: group.id, names: membersOf(doc, group).map((person) => person.full).join(", ") || "No guests yet" })}

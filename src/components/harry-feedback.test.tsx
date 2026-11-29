@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { addGuest, assignGroupTable } from "../model/guests";
@@ -8,6 +11,7 @@ import { resolveSeatDrop } from "./assign";
 import { FloorPlan } from "./FloorPlan";
 import { flushPropertyEdits } from "./DraftNumber";
 import { GuestPanel } from "./GuestPanel";
+import { PrintView } from "./PrintView";
 import { Properties } from "./Properties";
 import { SettingsDialog } from "./SettingsDialog";
 import { Toolbar } from "./Toolbar";
@@ -16,6 +20,26 @@ afterEach(() => cleanup());
 
 function tableByNumber(number: number) {
   return useStore.getState().doc.tables.find((table) => table.number === number)!;
+}
+
+function seatedGroups() {
+  let doc = addGuest(createVenueProject("highlight"), { full: "Ada Stone" });
+  const ada = doc.groups[0].id;
+  doc = addGuest(doc, { full: "Bea Stone", groupId: ada });
+  doc = addGuest(doc, { full: "Cara Lane" });
+  const cara = doc.groups.find((group) => group.id !== ada)!.id;
+  doc = addGuest(doc, { full: "Dee Moss" });
+  const dee = doc.groups.find((group) => group.id !== ada && group.id !== cara)!.id;
+  const table1 = doc.tables.find((table) => table.number === 1)!;
+  const table2 = doc.tables.find((table) => table.number === 2)!;
+  doc = assignGroupTable(doc, ada, table1.id);
+  doc = assignGroupTable(doc, cara, table2.id);
+  useStore.setState({ doc, past: [], future: [], ui: { ...initialUi(), canvasSize: { w: 800, h: 600 } } });
+  return { ada, cara, dee, table1, table2 };
+}
+
+function pickedGroups() {
+  return [...document.querySelectorAll(".chair.picked")].map((chair) => chair.getAttribute("data-group"));
 }
 
 describe("Harry's latest feedback", () => {
@@ -131,6 +155,65 @@ describe("Harry's latest feedback", () => {
     fireEvent.keyDown(name, { key: "Escape" });
     fireEvent.blur(name);
     expect(tableByNumber(1).name).toBe("Head table");
+  });
+
+  it("highlights every assigned chair of a selected group, and only while that selection stands", () => {
+    const { ada, cara, dee, table1, table2 } = seatedGroups();
+    render(
+      <>
+        <FloorPlan />
+        <GuestPanel />
+        <PrintView />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole("row", { name: /Ada and Bea Stone/ }));
+    expect(useStore.getState().ui.selectedGroupId).toBe(ada);
+    expect(pickedGroups()).toEqual([ada, ada]);
+    expect(document.querySelectorAll(`[data-id="${table1.id}"].chair.picked`)).toHaveLength(2);
+    expect(document.querySelector(`[data-id="${table2.id}"].chair.picked`)).toBeNull();
+
+    const caraChair = document.querySelector(`[data-id="${table2.id}"][data-group="${cara}"]`) as Element;
+    fireEvent.pointerMove(caraChair);
+    expect(caraChair.classList.contains("hot")).toBe(true);
+    expect(caraChair.classList.contains("picked")).toBe(false);
+    expect(pickedGroups()).toEqual([ada, ada]);
+    const adaChair = document.querySelector(`[data-id="${table1.id}"][data-group="${ada}"]`) as Element;
+    fireEvent.pointerMove(adaChair);
+    expect(adaChair.classList.contains("hot")).toBe(true);
+    expect(adaChair.classList.contains("picked")).toBe(true);
+
+    fireEvent.click(screen.getByRole("row", { name: /Cara Lane/ }));
+    expect(pickedGroups()).toEqual([cara]);
+
+    fireEvent.click(screen.getByRole("row", { name: /Dee Moss/ }));
+    expect(useStore.getState().ui.selectedGroupId).toBe(dee);
+    expect(pickedGroups()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("row", { name: /Ada and Bea Stone/ }));
+    expect(pickedGroups()).toEqual([ada, ada]);
+    fireEvent.click(screen.getByRole("row", { name: /Ada and Bea Stone/ }));
+    expect(useStore.getState().ui.selectedGroupId).toBeNull();
+    expect(pickedGroups()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("row", { name: /Cara Lane/ }));
+    fireEvent.pointerDown(document.querySelector(".catch") as Element);
+    expect(useStore.getState().ui.selectedGroupId).toBeNull();
+    expect(pickedGroups()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("row", { name: /Ada and Bea Stone/ }));
+    fireEvent.pointerDown(document.querySelector(`g[data-id="${table2.id}"] .table-top`) as Element);
+    expect(useStore.getState().ui.selectedGroupId).toBeNull();
+    expect(pickedGroups()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("row", { name: /Ada and Bea Stone/ }));
+    expect(document.querySelector(".print-root .chair.picked, .print-root .chair.hot")).toBeNull();
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../index.css"), "utf8");
+    const printCss = css.slice(css.indexOf("@media print"));
+    expect(printCss).toContain(".chair.picked rect");
+    expect(printCss).toContain("stroke: #241c18");
+    expect(printCss).not.toContain("#1d4e89");
+    expect(printCss).not.toContain("#2f9d57");
   });
 
   it("switches to Assign mode when the layout is locked", () => {
