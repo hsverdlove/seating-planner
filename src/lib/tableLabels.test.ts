@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ellipsize, tableLabelLayout, type TableLabelInput } from "./tableLabels";
+import { tableLabelLayout, type TableLabelInput } from "./tableLabels";
 
 const round: TableLabelInput = {
   shape: "round",
@@ -78,11 +78,36 @@ describe("table labels", () => {
     expect(zoomedOut.nameOutside).toBe(true);
   });
 
-  it("ellipsizes a name that cannot fit the table width", () => {
-    expect(ellipsize("The Very Long Family Name", 1.2, 6).endsWith("…")).toBe(true);
-    const layout = tableLabelLayout({ ...round, name: "The Very Long Family Name", seated: 0, maxCapacity: 10 });
-    expect(layout.nameText?.endsWith("…")).toBe(true);
-    expect((layout.nameText ?? "").length).toBeLessThan("The Very Long Family Name".length);
+  it("keeps a long name in full, above the number and clear of the count", () => {
+    const name = "The Very Long Family Name";
+    const layout = tableLabelLayout({ ...round, name });
+    expect(layout.nameText).toBe(name);
+    expect(layout.nameText).not.toContain("…");
+    expect(layout.nameY).toBeLessThan(layout.numberY);
+    expect(layout.numberY).toBe(0);
+    expect(layout.countText).toBe("14/10");
+    expect(layout.countY).toBeGreaterThan(layout.numberY);
+    expect(layout.nameOutside).toBe(false);
+  });
+
+  it("lets a long sweetheart name run past the rectangle on one line", () => {
+    const name = "The Very Long Sweetheart Table";
+    const layout = tableLabelLayout({
+      shape: "rect",
+      width: 6,
+      height: 2.5,
+      name,
+      number: 0,
+      oneSided: true,
+      seated: 2,
+      maxCapacity: 2,
+      zoom: 12,
+    });
+    expect(layout.nameText).toBe(name);
+    expect(layout.nameOutside).toBe(true);
+    expect(layout.nameY).toBeLessThan(-2.5 / 2);
+    expect(layout.numberY).toBe(0);
+    expect(layout.countText).toBeNull();
   });
 
   it("centers digits with central baseline and tabular figures", () => {

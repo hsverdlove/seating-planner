@@ -1,8 +1,20 @@
 import { LogOut } from "lucide-react";
 import { signInWithGoogle, signOutCloud } from "../firebase/api";
-import { useCloudSession } from "../firebase/session";
+import { useCloudSession, type SyncStatus as SyncState } from "../firebase/session";
 import { askAlert } from "./dialogs";
 import { Menu } from "./Menu";
+
+/** Every string the toolbar status can show. The slot is sized for the longest of these. */
+export function syncStatusLabel(input: { signedIn: boolean; linked: boolean; status: SyncState; editors: number }): string {
+  if (!input.signedIn || !input.linked) return "On this device";
+  if (input.status === "saving") return "Saving";
+  if (input.status === "offline") return "Offline";
+  if (input.editors > 0) return `Synced · ${input.editors} editing`;
+  return "Synced";
+}
+
+/** Width of the status slot, in `ch`. Covers every fixed label and a two-digit editor count. */
+export const SYNC_STATUS_CH = 22;
 
 export function AccountButton() {
   const cloud = useCloudSession();
@@ -43,16 +55,12 @@ export function AccountButton() {
 export function SyncStatus() {
   const cloud = useCloudSession();
   if (!cloud.configured) return null;
-  const label =
-    !cloud.user || !cloud.linkedId
-      ? "On this device"
-      : cloud.status === "saving"
-        ? "Saving"
-        : cloud.status === "offline"
-          ? "Offline"
-          : cloud.others.length > 0
-            ? `Synced · ${cloud.others.length} editing`
-            : "Synced";
+  const label = syncStatusLabel({
+    signedIn: Boolean(cloud.user),
+    linked: Boolean(cloud.linkedId),
+    status: cloud.status,
+    editors: cloud.others.length,
+  });
   const title =
     !cloud.user || !cloud.linkedId
       ? "This plan is saved in this browser"

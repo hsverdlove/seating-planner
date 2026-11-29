@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { readMembers, saveMembers, uploadProject } from "../firebase/api";
 import { emailKey } from "../firebase/members";
 import { markCloudLinked } from "../firebase/links";
@@ -69,19 +70,17 @@ export function ShareDialog({ onClose }: { onClose: () => void }) {
         {cloud.user && linked && (
           <>
             <p className="muted">Only these signed-in Google accounts can open this project.</p>
-            <ul className="project-list">
-              <li>
-                <span>
-                  <strong>{ownerEmail}</strong>
-                  <span>Owner</span>
-                </span>
+            <ul className="share-list">
+              <li className="share-row">
+                <strong className="share-email">{ownerEmail}</strong>
+                <span className="share-badge">Owner</span>
               </li>
               {emails.map((email) => (
                 <li key={email} className="share-row">
-                  <span>{email}</span>
+                  <span className="share-email">{email}</span>
                   {owner && (
-                    <button type="button" className="icon-button" title={`Remove ${email}`} aria-label={`Remove ${email}`} onClick={() => remove(email)}>
-                      ×
+                    <button type="button" className="icon-button" title="Remove access" aria-label={`Remove access for ${email}`} onClick={() => remove(email)}>
+                      <X size={16} />
                     </button>
                   )}
                 </li>

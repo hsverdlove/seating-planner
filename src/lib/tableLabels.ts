@@ -39,15 +39,6 @@ const NUMBER_PX = 26;
 const MINOR_PX = 14;
 const READABLE_NAME_PX = 11;
 
-export function ellipsize(text: string, fontSize: number, maxWidth: number): string {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  const maxChars = Math.max(1, Math.floor(maxWidth / Math.max(0.01, fontSize * CHAR_EM) + 1e-6));
-  if (trimmed.length <= maxChars) return trimmed;
-  if (maxChars <= 1) return "…";
-  return `${trimmed.slice(0, maxChars - 1)}…`;
-}
-
 /**
  * Number at the table center. The name sits above it and the over-capacity
  * count sits below it, inside the shape. A short table parks a long name
@@ -93,13 +84,9 @@ export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
   const countY = showCount ? numberSize / 2 + gap + minorSize / 2 : 0;
   let nameSize = minorSize;
   let nameY = -(numberSize / 2 + gap + nameSize / 2);
-  let nameMaxW = innerW;
   if (hasName && !nameInside) {
-    const preferred = MINOR_PX / zoom;
-    nameMaxW = Math.max(input.width, innerW);
-    const fitSize = nameMaxW / Math.max(1, input.name.trim().length * CHAR_EM);
-    // Shrink a real name onto the table before cutting it off. Very long names still ellipsize.
-    nameSize = fitSize >= 8 / zoom ? Math.min(preferred, fitSize) : Math.min(preferred, READABLE_NAME_PX / zoom);
+    // Keep a readable size and let a long name run past the shape on one line.
+    nameSize = MINOR_PX / zoom;
     nameY = -(input.height / 2 + nameSize * 0.8);
   }
 
@@ -108,7 +95,7 @@ export function tableLabelLayout(input: TableLabelInput): TableLabelLayout {
     numberSize,
     numberX: 0,
     numberY: 0,
-    nameText: hasName ? ellipsize(input.name, nameSize, nameMaxW) : null,
+    nameText: hasName ? input.name.trim() : null,
     nameSize,
     nameX: 0,
     nameY,
