@@ -33,8 +33,7 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
   const [merging, setMerging] = useState(false);
   const [mergeTarget, setMergeTarget] = useState("");
   const [adding, setAdding] = useState("");
-  const [showGroupTags, setShowGroupTags] = useState(false);
-  const [showGuestTags, setShowGuestTags] = useState(false);
+  const [showTags, setShowTags] = useState(false);
   const alone = people.length < 2;
   const others = doc.groups.filter((item) => item.id !== group.id);
 
@@ -59,16 +58,16 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
         </label>
         <button
           type="button"
-          className={`icon-button${showGroupTags ? " active" : ""}`}
-          title={showGroupTags ? "Hide group tags" : "Show group tags"}
-          aria-label={showGroupTags ? "Hide group tags" : "Show group tags"}
-          aria-pressed={showGroupTags}
-          onClick={() => setShowGroupTags((value) => !value)}
+          className={`icon-button${showTags ? " active" : ""}`}
+          title={showTags ? "Hide group and guest tags" : "Show group and guest tags"}
+          aria-label={showTags ? "Hide group and guest tags" : "Show group and guest tags"}
+          aria-pressed={showTags}
+          onClick={() => setShowTags((value) => !value)}
         >
           <Tag size={16} />
         </button>
       </div>
-      {showGroupTags && (
+      {showTags && (
         <TagEditor label="Group tags" tags={group.tags} onChange={(tags) => useStore.getState().commit((current) => setGroupTags(current, group.id, tags))} />
       )}
       <label>
@@ -89,21 +88,10 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
       </label>
       <div className="member-head">
         <span className="field-label">Guests</span>
-        <button
-          type="button"
-          className={`icon-button${showGuestTags ? " active" : ""}`}
-          title={showGuestTags ? "Hide guest tags" : "Show guest tags"}
-          aria-label={showGuestTags ? "Hide guest tags" : "Show guest tags"}
-          aria-pressed={showGuestTags}
-          onClick={() => setShowGuestTags((value) => !value)}
-        >
-          <Tag size={16} />
-        </button>
-        {!alone && <span className="action-slot" aria-hidden="true" />}
       </div>
       <ul className="member-list">
         {people.map((person) => (
-          <MemberRow key={person.id} person={person} alone={alone} showTags={showGuestTags} />
+          <MemberRow key={person.id} person={person} alone={alone} showTags={showTags} />
         ))}
       </ul>
       <form

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
+  Armchair,
   Circle,
   Columns3,
   Copy,
@@ -140,6 +141,20 @@ export function Toolbar() {
           onClick={() => useStore.getState().patchUi({ tool: ui.tool === "pan" ? "select" : "pan" })}
         >
           <Hand size={18} />
+        </IconButton>
+        <IconButton
+          label="Assign seats"
+          className={ui.mode === "assign" ? "active" : ""}
+          onClick={() =>
+            useStore.getState().patchUi({
+              mode: ui.mode === "assign" ? "layout" : "assign",
+              tool: "select",
+              placeKind: null,
+              armedGroupId: null,
+            })
+          }
+        >
+          <Armchair size={18} />
         </IconButton>
         <IconButton
           label="Number tables"

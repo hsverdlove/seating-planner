@@ -17,7 +17,14 @@ type PromptRequest = {
   defaultValue: string;
   resolve: (value: string | null) => void;
 };
-type Request = ConfirmRequest | AlertRequest | PromptRequest;
+type ChoiceRequest = {
+  kind: "choice";
+  title: string;
+  message: string;
+  choices: { id: string; label: string; danger?: boolean }[];
+  resolve: (value: string | null) => void;
+};
+type Request = ConfirmRequest | AlertRequest | PromptRequest | ChoiceRequest;
 
 const queue: Request[] = [];
 let pump: (() => void) | null = null;
@@ -43,6 +50,15 @@ export function askConfirm(message: string, options?: { title?: string; confirmL
 export function askAlert(message: string, title = "Notice"): Promise<void> {
   return new Promise((resolve) => {
     enqueue({ kind: "alert", title, message, resolve });
+  });
+}
+
+export function askChoice(
+  message: string,
+  options: { title: string; choices: { id: string; label: string; danger?: boolean }[] },
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    enqueue({ kind: "choice", title: options.title, message, choices: options.choices, resolve });
   });
 }
 
@@ -76,6 +92,7 @@ export function DialogHost() {
     if (!request) return;
     if (request.kind === "confirm") request.resolve(value === true);
     else if (request.kind === "alert") request.resolve();
+    else if (request.kind === "choice") request.resolve(typeof value === "string" ? value : null);
     else request.resolve(typeof value === "string" ? value : null);
     setCurrent(queue.shift() ?? null);
   };
@@ -120,6 +137,30 @@ export function DialogHost() {
             </button>
           </div>
         </form>
+      </Modal>
+    );
+  }
+
+  if (current.kind === "choice") {
+    return (
+      <Modal label={current.title} onClose={() => finish(null)}>
+        <h2>{current.title}</h2>
+        <p className="muted">{current.message}</p>
+        <div className="dialog-actions">
+          <button type="button" onClick={() => finish(null)}>
+            Cancel
+          </button>
+          {current.choices.map((choice, index) => (
+            <button
+              key={choice.id}
+              type="button"
+              className={choice.danger ? "danger" : index === 0 ? "primary" : ""}
+              onClick={() => finish(choice.id)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
       </Modal>
     );
   }

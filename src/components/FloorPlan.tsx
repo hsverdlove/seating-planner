@@ -3,7 +3,8 @@ import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
 import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
 import { groupIdForPerson } from "../lib/pack";
 import { niceScaleFeet } from "../lib/units";
-import { groupDisplayName } from "../model/guests";
+import { assignGroupTable, groupDisplayName } from "../model/guests";
+import { seatingSummary } from "../model/seating";
 import { clientToWorld, fitView, zoomAt } from "../lib/view";
 import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
 import { addWall, chairsFor, moveVertex, placeAt, rotateItem, setTableNumber, translateItems } from "../model/ops";
@@ -20,7 +21,7 @@ type Preview =
   | { kind: "underlay"; dx: number; dy: number };
 
 interface Gesture {
-  kind: Preview["kind"] | "pan";
+  kind: Preview["kind"] | "pan" | "seat";
   pointerId: number;
   startClientX: number;
   startClientY: number;
@@ -226,6 +227,21 @@ export function FloorPlan() {
       return;
     }
     if (id && id !== "boundary") {
+      const isTable = state.doc.tables.some((table) => table.id === id);
+      if (state.ui.mode === "assign" && isTable && event.button === 0 && !panning && state.ui.tool !== "pan") {
+        state.patchUi({ selection: [id], selectedVertex: null });
+        gesture.current = {
+          kind: "seat",
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startWorld: point,
+          startView: state.ui.viewport,
+          ids: [id],
+          moved: false,
+        };
+        return;
+      }
       const selection = state.ui.selection;
       let nextSelection = selection;
       const additive = event.shiftKey || event.metaKey || event.ctrlKey || state.ui.multiSelect;
@@ -335,6 +351,14 @@ export function FloorPlan() {
     const moved = Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > 3;
     if (moved) current.moved = true;
     if (!current.moved) return;
+    if (current.kind === "seat") {
+      if (!useStore.getState().ui.seatDrag) {
+        state.patchUi({
+          seatDrag: { kind: "table", id: current.ids[0], x: event.clientX, y: event.clientY, overId: null, overKind: null },
+        });
+      }
+      return;
+    }
     if (current.kind === "pan") {
       state.patchUi({
         viewport: {
@@ -411,6 +435,18 @@ export function FloorPlan() {
     gesture.current = null;
     const snap = previewRef.current;
     setPreview(null);
+    if (current.kind === "seat") {
+      if (!current.moved) {
+        const armed = useStore.getState().ui.armedGroupId;
+        const tableId = current.ids[0];
+        if (armed) {
+          useStore.getState().commit((currentDoc) => assignGroupTable(currentDoc, armed, tableId));
+          useStore.getState().patchUi({ armedGroupId: null });
+        }
+        if (svg) updateTip(event, svg);
+      }
+      return;
+    }
     if (svg && !current.moved) updateTip(event, svg);
     else setTip(null);
     if (!current.moved || !snap) return;
@@ -530,6 +566,7 @@ export function FloorPlan() {
               hotTable={tip?.kind === "table" && tip.id === table.id}
               hotGroup={hotGroup}
               hotChair={tip?.kind === "chair" && tip.id === table.id ? tip.chair : null}
+              drop={ui.seatDrag?.overKind === "table" && ui.seatDrag.overId === table.id}
             />
           ))}
           <polygon points={points} className="boundary" pointerEvents="none" />
@@ -592,6 +629,10 @@ export function FloorPlan() {
         </span>
         <i />
       </div>
+      <SummaryBar />
+      {ui.mode === "assign" && (
+        <div className="mode-banner">Drag a group onto a table, or tap a group then a table. Drag a table to move its guests.</div>
+      )}
       {ui.mode === "number" && (
         <div className="mode-banner">
           <span>Click tables in order. Next number is {ui.numberNext}.</span>
@@ -663,6 +704,7 @@ function TableView({
   hotTable,
   hotGroup,
   hotChair,
+  drop,
 }: {
   table: TableItem;
   doc: ProjectDocument;
@@ -672,6 +714,7 @@ function TableView({
   hotTable: boolean;
   hotGroup: string | null;
   hotChair: number | null;
+  drop: boolean;
 }) {
   const box = tableBox(table);
   const over = table.guestIds.length > table.maxCapacity;
@@ -691,10 +734,10 @@ function TableView({
         const inGroup = Boolean(groupId && groupId === hotGroup);
         return <ChairGlyph key={chair.index} tableId={table.id} chair={chair} groupId={groupId} hot={inGroup || chair.index === hotChair} />;
       })}
-      {table.shape === "round" && <circle r={table.width / 2} className={topClass(over, hot)} />}
-      {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={topClass(over, hot)} />}
+      {table.shape === "round" && <circle r={table.width / 2} className={topClass(over, hot, drop)} />}
+      {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={topClass(over, hot, drop)} />}
       {table.shape === "rect" && (
-        <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot)} />
+        <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot, drop)} />
       )}
       <g transform={`rotate(${-table.rotation})`} pointerEvents="none">
         <text className="table-number" y={table.name ? -0.08 : 0.08} fontSize={font}>
@@ -721,8 +764,23 @@ function TableView({
   );
 }
 
-function topClass(over: boolean, hot: boolean): string {
-  return ["table-top", over ? "over" : "", hot ? "hot" : ""].filter(Boolean).join(" ");
+function topClass(over: boolean, hot: boolean, drop: boolean): string {
+  return ["table-top", over ? "over" : "", hot ? "hot" : "", drop ? "drop" : ""].filter(Boolean).join(" ");
+}
+
+function SummaryBar() {
+  const doc = useStore((state) => state.doc);
+  const summary = seatingSummary(doc);
+  return (
+    <div className="summary-bar" aria-label="Seating summary">
+      <span>{summary.guests} guests</span>
+      <span>{summary.seated} seated</span>
+      <span>{summary.unassigned} unassigned</span>
+      <span className={summary.overCapacity > 0 ? "over" : ""}>
+        {summary.overCapacity} over capacity
+      </span>
+    </div>
+  );
 }
 
 function ChairGlyph({ tableId, chair, groupId, hot }: { tableId: string; chair: ChairPlacement; groupId: string | null; hot: boolean }) {

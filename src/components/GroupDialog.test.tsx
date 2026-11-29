@@ -28,7 +28,7 @@ function OpenGroup({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 describe("group dialog", () => {
-  it("hides tags until the toggles are on, and does not add a tag just by picking it", () => {
+  it("hides every tag field until the one toggle is on, and does not add a tag just by picking it", () => {
     const doc = seed();
     render(
       <>
@@ -39,10 +39,14 @@ describe("group dialog", () => {
     expect(screen.queryByText("Group tags")).toBeNull();
     expect(screen.queryByLabelText("Tags for Alice Chen: new")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show group tags" }));
-    fireEvent.click(screen.getByRole("button", { name: "Show guest tags" }));
+    expect(screen.queryByRole("button", { name: "Show guest tags" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show group and guest tags" }));
     expect(screen.getByText("Group tags")).toBeTruthy();
     expect(screen.getByLabelText("Tags for Alice Chen: new")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide group and guest tags" }));
+    expect(screen.queryByText("Group tags")).toBeNull();
+    expect(screen.queryByLabelText("Tags for Alice Chen: new")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show group and guest tags" }));
 
     fireEvent.change(screen.getByLabelText("Group tags: existing"), { target: { value: "vip" } });
     expect(useStore.getState().doc.groups[0].tags).toEqual([]);

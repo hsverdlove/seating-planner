@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Filter, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { CsvPreview } from "../lib/csv";
 import {
@@ -24,7 +24,8 @@ export function GuestPanel() {
   const [tags, setTags] = useState<string[]>([]);
   const [sort, setSort] = useState<GuestSort>("name");
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [selected, setSelected] = useState<string | null>(null);
+  const selected = ui.selectedGroupId;
+  const dragged = useRef(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<CsvPreview | null>(null);
@@ -103,13 +104,52 @@ export function GuestPanel() {
           {visible.map((group) => {
             const table = doc.tables.find((item) => item.id === group.tableId);
             const name = groupDisplayName(doc, group) || "Empty group";
+            const dropping = ui.seatDrag?.kind === "group" && ui.seatDrag.overKind === "group" && ui.seatDrag.overId === group.id;
             return (
               <button
                 type="button"
                 key={group.id}
                 role="row"
-                className={selected === group.id ? "guest-row selected" : "guest-row"}
-                onClick={() => setSelected(group.id)}
+                data-group={group.id}
+                draggable={false}
+                className={["guest-row", selected === group.id ? "selected" : "", ui.armedGroupId === group.id ? "armed" : "", dropping ? "drop" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  const startX = event.clientX;
+                  const startY = event.clientY;
+                  const target = event.currentTarget;
+                  target.setPointerCapture(event.pointerId);
+                  const move = (pointer: PointerEvent) => {
+                    if (pointer.pointerId !== event.pointerId) return;
+                    if (Math.hypot(pointer.clientX - startX, pointer.clientY - startY) <= 6) return;
+                    dragged.current = true;
+                    target.removeEventListener("pointermove", move);
+                    useStore.getState().patchUi({
+                      seatDrag: { kind: "group", id: group.id, x: pointer.clientX, y: pointer.clientY, overId: null, overKind: null },
+                      selectedGroupId: group.id,
+                    });
+                  };
+                  target.addEventListener("pointermove", move);
+                  const end = () => {
+                    target.removeEventListener("pointermove", move);
+                    target.removeEventListener("pointerup", end);
+                    target.removeEventListener("pointercancel", end);
+                  };
+                  target.addEventListener("pointerup", end);
+                  target.addEventListener("pointercancel", end);
+                }}
+                onClick={() => {
+                  if (dragged.current) {
+                    dragged.current = false;
+                    return;
+                  }
+                  useStore.getState().patchUi({
+                    selectedGroupId: group.id,
+                    armedGroupId: ui.mode === "assign" ? group.id : null,
+                  });
+                }}
                 onDoubleClick={() => setEditing(group.id)}
                 onMouseEnter={() => setHover({ id: group.id, names: membersOf(doc, group).map((person) => person.full).join(", ") || "No guests yet" })}
                 onMouseLeave={() => setHover((current) => (current?.id === group.id ? null : current))}
@@ -122,6 +162,11 @@ export function GuestPanel() {
           {visible.length === 0 && <p className="muted empty">No groups match.</p>}
         </div>
         {hover && <p className="hover-names">{hover.names}</p>}
+        {selected && (
+          <button type="button" className="text-action" title="Assign the selected group to a table" onClick={() => useStore.getState().patchUi({ assignPrompt: true })}>
+            Assign to table…
+          </button>
+        )}
       </div>
       {adding && (
         <AddGuest

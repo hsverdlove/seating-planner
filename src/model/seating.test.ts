@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { packedSeatIds } from "../lib/pack";
+import { setTableCapacity } from "./ops";
+import { addGuest, assignGroupTable } from "./guests";
+import { createVenueProject } from "./template";
+import { moveImpact, moveTableGuests, seatingSummary, swapTableGuests } from "./seating";
+import { initialUi, useStore } from "../state/store";
+
+function seatedPair() {
+  let doc = createVenueProject("seat-test");
+  const source = doc.tables.find((table) => table.number === 1)!;
+  const target = doc.tables.find((table) => table.number === 2)!;
+  doc = addGuest(doc, { full: "Ann Smith" });
+  const smiths = doc.groups[0].id;
+  doc = addGuest(doc, { full: "Bob Smith", groupId: smiths });
+  doc = assignGroupTable(doc, smiths, source.id);
+  doc = addGuest(doc, { full: "Cara Lee" });
+  const cara = doc.groups.find((group) => group.id !== smiths)!.id;
+  doc = assignGroupTable(doc, cara, target.id);
+  return { doc, source, target, smiths, cara };
+}
+
+describe("whole-table guest moves", () => {
+  it("moves every group onto the target and leaves the source empty", () => {
+    const { doc, source, target, smiths, cara } = seatedPair();
+    const moved = moveTableGuests(doc, source.id, target.id);
+    expect(moved.groups.find((group) => group.id === smiths)?.tableId).toBe(target.id);
+    expect(moved.groups.find((group) => group.id === cara)?.tableId).toBe(target.id);
+    expect(moved.tables.find((table) => table.id === source.id)?.guestIds).toEqual([]);
+    const seats = moved.tables.find((table) => table.id === target.id)?.guestIds ?? [];
+    expect(seats).toEqual(packedSeatIds(moved, target.id));
+    const smithIds = moved.groups.find((group) => group.id === smiths)!.memberIds;
+    const start = seats.indexOf(smithIds[0]);
+    expect(seats.slice(start, start + smithIds.length)).toEqual(smithIds);
+  });
+
+  it("swaps the guests and can be undone", () => {
+    const { doc, source, target, smiths, cara } = seatedPair();
+    const swapped = swapTableGuests(doc, source.id, target.id);
+    expect(swapped.groups.find((group) => group.id === smiths)?.tableId).toBe(target.id);
+    expect(swapped.groups.find((group) => group.id === cara)?.tableId).toBe(source.id);
+    useStore.setState({ doc, past: [], future: [], ui: initialUi() });
+    useStore.getState().commit((current) => swapTableGuests(current, source.id, target.id));
+    useStore.getState().undo();
+    expect(useStore.getState().doc.groups.find((group) => group.id === smiths)?.tableId).toBe(source.id);
+  });
+
+  it("still seats a group past the max and reports the summary", () => {
+    let doc = createVenueProject("over-test");
+    const source = doc.tables.find((item) => item.number === 3)!;
+    const target = doc.tables.find((item) => item.number === 4)!;
+    doc = setTableCapacity(doc, target.id, { minCapacity: 1, maxCapacity: 1 });
+    doc = addGuest(doc, { full: "Ann Smith" });
+    const smiths = doc.groups[0].id;
+    doc = addGuest(doc, { full: "Bob Smith", groupId: smiths });
+    doc = assignGroupTable(doc, smiths, source.id);
+    doc = addGuest(doc, { full: "Dee Ng" });
+    const dee = doc.groups.find((group) => group.memberIds.length === 1)!.id;
+    doc = assignGroupTable(doc, dee, target.id);
+    doc = addGuest(doc, { full: "Evan Cho" });
+    expect(moveImpact(doc, source.id, target.id)).toMatchObject({
+      sourceGuests: 2,
+      targetGuests: 1,
+      targetMax: 1,
+      combined: 3,
+      over: true,
+      targetOccupied: true,
+    });
+    const moved = moveTableGuests(doc, source.id, target.id);
+    expect(moved.tables.find((item) => item.id === target.id)?.guestIds).toHaveLength(3);
+    expect(moved.tables.find((item) => item.id === source.id)?.guestIds).toEqual([]);
+    expect(seatingSummary(moved)).toMatchObject({ guests: 4, seated: 3, unassigned: 1, overCapacity: 1 });
+  });
+});

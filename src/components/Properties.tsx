@@ -284,6 +284,11 @@ function TableFields({ table }: { table: TableItem }) {
   const commit = useStore.getState().commit;
   return (
     <section className="fields">
+      {table.guestIds.length > 0 && (
+        <button type="button" title="Move this table's guests to another table" onClick={() => useStore.getState().patchUi({ movePrompt: true, selection: [table.id] })}>
+          Move guests to…
+        </button>
+      )}
       <label>
         Number
         <input

@@ -8,6 +8,10 @@ Guests are people in groups. Import a CSV with either a `name` column or `name1`
 
 The toolbar is icons (menu, tools, add, duplicate, delete, undo, zoom). Project files, both CSV exports, and layout settings live in the menu. Lock layout stops dragging and nudging only. Several tables can be selected and edited together, including align and distribute. Occupied chairs are green. Hovering a chair names that guest and highlights the rest of their group.
 
+## Assigning seats
+
+In Assign mode, drag a group onto a table, or tap a group and then a table. Drag one group onto another to merge it after a confirmation. Drag a table onto another to move its guests; if that exceeds the target's max, choose Merge anyway, Swap, or Cancel. **Assign to table…** (A) and **Move guests to…** (M) are the keyboard paths. The summary bar counts guests, seated, unassigned, and over-capacity tables. Assignments can be undone.
+
 ## Milestone 1
 
 - Scaled SVG floor plan (feet), with a room polygon, 1 ft or 6 in grid, snap, alignment guides, zoom, pan, and a scale bar

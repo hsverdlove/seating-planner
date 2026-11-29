@@ -8,6 +8,15 @@ const HISTORY_LIMIT = 100;
 
 export type Tool = "select" | "pan" | "place" | "wall" | "calibrate";
 
+export interface SeatDrag {
+  kind: "group" | "table";
+  id: string;
+  x: number;
+  y: number;
+  overId: string | null;
+  overKind: "group" | "table" | null;
+}
+
 export interface Viewport {
   panX: number;
   panY: number;
@@ -15,7 +24,7 @@ export interface Viewport {
 }
 
 export interface UiState {
-  mode: "layout" | "number";
+  mode: "layout" | "number" | "assign";
   numberStartAtZero: boolean;
   numberNext: number;
   selection: string[];
@@ -32,6 +41,12 @@ export interface UiState {
   /** On a phone, taps add to the selection instead of replacing it. */
   multiSelect: boolean;
   calibratePoints: Vec[];
+  selectedGroupId: string | null;
+  /** Group waiting for a table tap in Assign mode. */
+  armedGroupId: string | null;
+  seatDrag: SeatDrag | null;
+  assignPrompt: boolean;
+  movePrompt: boolean;
 }
 
 export function initialUi(): UiState {
@@ -52,6 +67,11 @@ export function initialUi(): UiState {
     propertiesCollapsed: false,
     multiSelect: false,
     calibratePoints: [],
+    selectedGroupId: null,
+    armedGroupId: null,
+    seatDrag: null,
+    assignPrompt: false,
+    movePrompt: false,
   };
 }
 
