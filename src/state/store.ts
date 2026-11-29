@@ -27,6 +27,10 @@ export interface UiState {
   canvasSize: { w: number; h: number };
   sheetOpen: boolean;
   guestSheetOpen: boolean;
+  guestsCollapsed: boolean;
+  propertiesCollapsed: boolean;
+  /** On a phone, taps add to the selection instead of replacing it. */
+  multiSelect: boolean;
   calibratePoints: Vec[];
 }
 
@@ -44,6 +48,9 @@ export function initialUi(): UiState {
     canvasSize: { w: 0, h: 0 },
     sheetOpen: false,
     guestSheetOpen: false,
+    guestsCollapsed: false,
+    propertiesCollapsed: false,
+    multiSelect: false,
     calibratePoints: [],
   };
 }

@@ -121,6 +121,7 @@ describe("csv import into a plan", () => {
     const doc = applyGuestImport(start, preview, true);
     const created = doc.tables.find((table) => !start.tables.some((existing) => existing.id === table.id))!;
     expect(created.number).toBe(19);
+    expect(created.y).toBeGreaterThan(Math.max(...start.boundary.map((point) => point.y)));
     expect(doc.groups[0].tableId).toBe(created.id);
     expect(created.guestIds).toEqual(doc.groups[0].memberIds);
     expect(groupDisplayName(doc, doc.groups[0])).toBe("Priya Shah");

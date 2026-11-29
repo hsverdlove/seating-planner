@@ -4,7 +4,9 @@ A visual seating-arrangement planner. The first layout is a ballroom: a floor pl
 
 ## Milestone 2
 
-Guests are people in groups. Import a CSV with either a `name` column or `name1` through `name6`, plus optional `tags` and `table` columns. See `samples/guests.csv`. The guest list can be searched, filtered by tag or table, and edited (merge, split, rename, delete). A `table` value seats that group at the matching table.
+Guests are people in groups. Import a CSV with either a `name` column or `name1` through `name6`, plus optional `tags` and `table` columns. See `samples/guests.csv`. The guest list is search, a tag filter, and add. Double-click a group to rename it, edit tags, assign a table, and merge, split, or delete. A `table` value seats that group together, in one block of chairs.
+
+The toolbar is icons (menu, tools, add, duplicate, delete, undo, zoom). Project files, both CSV exports, and layout settings live in the menu. Lock layout stops dragging and nudging only. Several tables can be selected and edited together, including align and distribute. Occupied chairs are green. Hovering a chair names that guest and highlights the rest of their group.
 
 ## Milestone 1
 

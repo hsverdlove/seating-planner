@@ -1,4 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  Circle,
+  Columns3,
+  Copy,
+  DoorOpen,
+  GalleryVerticalEnd,
+  Hand,
+  Hash,
+  Image as ImageIcon,
+  ListPlus,
+  Maximize,
+  Menu as MenuIcon,
+  MousePointer2,
+  Plus,
+  RectangleHorizontal,
+  Redo2,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
+  Users,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { exportGroupsCsv, exportGuestsCsv } from "../lib/export";
 import { calibrateUnderlay } from "../lib/geometry";
 import { fitView, zoomAt } from "../lib/view";
 import { boundaryFrame } from "../model/measure";
@@ -6,25 +31,222 @@ import { deleteItems, duplicateItems, quickAddTables, setUnderlay, type PlaceKin
 import { parseProject } from "../model/parse";
 import { createBlankProject, createVenueProject, venueUnderlayPlacement } from "../model/template";
 import type { TableShape } from "../model/types";
-import { downloadProject, listProjects, loadProject, readImageFile, readJsonFile } from "../persistence/db";
+import { downloadNamedFile, listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile } from "../persistence/db";
 import { useStore } from "../state/store";
 import { Menu } from "./Menu";
+import { SettingsDialog } from "./SettingsDialog";
 
-const PLACES: { kind: PlaceKind; label: string }[] = [
-  { kind: "table-round", label: "Round table" },
-  { kind: "table-oval", label: "Oval table" },
-  { kind: "table-rect", label: "Rectangular table" },
-  { kind: "table-head", label: "Head table" },
-  { kind: "dance-circle", label: "Round dance floor" },
-  { kind: "dance-rect", label: "Rectangular dance floor" },
-  { kind: "stage-decks", label: "Stage from 4×4 decks" },
-  { kind: "stage-rect", label: "Stage rectangle" },
-  { kind: "bar", label: "Bar" },
-  { kind: "door", label: "Door" },
-  { kind: "window", label: "Window" },
-  { kind: "pillar", label: "Pillar" },
-  { kind: "label", label: "Text label" },
+const PLACES: { kind: PlaceKind; label: string; icon: typeof Circle }[] = [
+  { kind: "table-round", label: "Round table", icon: Circle },
+  { kind: "table-oval", label: "Oval table", icon: Circle },
+  { kind: "table-rect", label: "Rectangular table", icon: RectangleHorizontal },
+  { kind: "table-head", label: "Head table", icon: RectangleHorizontal },
+  { kind: "dance-circle", label: "Round dance floor", icon: Circle },
+  { kind: "dance-rect", label: "Rectangular dance floor", icon: Square },
+  { kind: "stage-decks", label: "Stage from 4×4 decks", icon: GalleryVerticalEnd },
+  { kind: "stage-rect", label: "Stage rectangle", icon: RectangleHorizontal },
+  { kind: "bar", label: "Bar", icon: RectangleHorizontal },
+  { kind: "door", label: "Door", icon: DoorOpen },
+  { kind: "window", label: "Window", icon: Columns3 },
+  { kind: "pillar", label: "Pillar", icon: Square },
+  { kind: "label", label: "Text label", icon: Type },
 ];
+
+export function Toolbar() {
+  const doc = useStore((state) => state.doc);
+  const ui = useStore((state) => state.ui);
+  const past = useStore((state) => state.past.length);
+  const future = useStore((state) => state.future.length);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+  const csvRef = useRef<HTMLInputElement>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const selection = ui.selection.filter((id) => id !== "boundary" && id !== "underlay");
+
+  const zoom = (factor: number) => {
+    const state = useStore.getState();
+    state.patchUi({
+      viewport: zoomAt(state.ui.viewport, state.ui.canvasSize.w / 2, state.ui.canvasSize.h / 2, state.ui.viewport.zoom * factor),
+    });
+  };
+  const fit = () => {
+    const state = useStore.getState();
+    if (state.ui.canvasSize.w < 20) return;
+    state.patchUi({ viewport: fitView(state.doc.boundary, state.ui.canvasSize.w, state.ui.canvasSize.h) });
+  };
+
+  return (
+    <header className="toolbar">
+      <Menu label="Menu" icon={<MenuIcon size={18} />}>
+        <p className="menu-label">Project</p>
+        <button type="button" onClick={() => confirmNew("Start a new blank room? This plan stays in Recent projects.", () => useStore.getState().replace(createBlankProject()))}>
+          New project
+        </button>
+        <button type="button" onClick={() => confirmNew("Open the venue template? This plan stays in Recent projects.", () => useStore.getState().replace(createVenueProject()))}>
+          New from template
+        </button>
+        <button type="button" onClick={() => void saveProjectFile(useStore.getState().doc)}>
+          Save project
+        </button>
+        <button type="button" onClick={() => fileRef.current?.click()}>
+          Load project
+        </button>
+        <button type="button" onClick={() => setProjectsOpen(true)}>
+          Recent projects
+        </button>
+        <p className="menu-label">Guests</p>
+        <button type="button" onClick={() => csvRef.current?.click()}>
+          Import guests
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadNamedFile("groups.csv", exportGroupsCsv(useStore.getState().doc), "text/csv")}
+        >
+          Export groups
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadNamedFile("guests.csv", exportGuestsCsv(useStore.getState().doc), "text/csv")}
+        >
+          Export guest list
+        </button>
+        <p className="menu-label">Plan</p>
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          Settings
+        </button>
+        <button type="button" onClick={() => imageRef.current?.click()}>
+          Upload plan image
+        </button>
+        <button type="button" onClick={() => void showVenueImage()}>
+          Use venue plan image
+        </button>
+      </Menu>
+      <ProjectName name={doc.name} />
+      <div className="tool-group" role="group" aria-label="Tools">
+        <IconButton
+          label="Select"
+          className={ui.tool === "select" && ui.mode === "layout" ? "active" : ""}
+          onClick={() => useStore.getState().patchUi({ tool: "select", mode: "layout", placeKind: null })}
+        >
+          <MousePointer2 size={18} />
+        </IconButton>
+        <IconButton
+          label="Pan"
+          className={ui.tool === "pan" ? "active" : ""}
+          onClick={() => useStore.getState().patchUi({ tool: ui.tool === "pan" ? "select" : "pan" })}
+        >
+          <Hand size={18} />
+        </IconButton>
+        <IconButton
+          label="Number tables"
+          className={ui.mode === "number" ? "active" : ""}
+          onClick={() =>
+            useStore.getState().patchUi({
+              mode: ui.mode === "number" ? "layout" : "number",
+              tool: "select",
+              numberNext: ui.numberStartAtZero ? 0 : Math.max(1, ui.numberNext || 1),
+            })
+          }
+        >
+          <Hash size={18} />
+        </IconButton>
+      </div>
+      <div className="tool-group" role="group" aria-label="Edit">
+        <Menu label="Add" icon={<Plus size={18} />}>
+          {PLACES.map((item) => (
+            <button
+              type="button"
+              key={item.kind}
+              onClick={() => useStore.getState().patchUi({ tool: "place", placeKind: item.kind, mode: "layout" })}
+            >
+              <item.icon size={16} />
+              {item.label}
+            </button>
+          ))}
+          <button type="button" onClick={() => useStore.getState().patchUi({ tool: "wall", wallStart: null, mode: "layout" })}>
+            <RectangleHorizontal size={16} />
+            Wall
+          </button>
+          <button type="button" onClick={() => setQuickOpen(true)}>
+            <Plus size={16} />
+            Quick-add tables…
+          </button>
+        </Menu>
+        <IconButton label="Duplicate" disabled={selection.length === 0} onClick={() => duplicateSelection()}>
+          <Copy size={18} />
+        </IconButton>
+        <IconButton label="Delete" disabled={selection.length === 0} onClick={() => removeSelection()}>
+          <Trash2 size={18} />
+        </IconButton>
+      </div>
+      <div className="tool-group" role="group" aria-label="History">
+        <IconButton label="Undo" disabled={past === 0} onClick={() => useStore.getState().undo()}>
+          <Undo2 size={18} />
+        </IconButton>
+        <IconButton label="Redo" disabled={future === 0} onClick={() => useStore.getState().redo()}>
+          <Redo2 size={18} />
+        </IconButton>
+      </div>
+      <div className="tool-group" role="group" aria-label="Zoom">
+        <IconButton label="Zoom out" onClick={() => zoom(1 / 1.15)}>
+          <ZoomOut size={18} />
+        </IconButton>
+        <IconButton label="Fit plan" onClick={fit}>
+          <Maximize size={18} />
+        </IconButton>
+        <IconButton label="Zoom in" onClick={() => zoom(1.15)}>
+          <ZoomIn size={18} />
+        </IconButton>
+      </div>
+      <IconButton
+        label={ui.multiSelect ? "Selecting multiple" : "Select multiple"}
+        className={`multi-toggle${ui.multiSelect ? " active" : ""}`}
+        onClick={() => useStore.getState().patchUi({ multiSelect: !ui.multiSelect })}
+      >
+        <ListPlus size={18} />
+      </IconButton>
+      <IconButton
+        label="Guests"
+        className={`guests-toggle${ui.guestSheetOpen ? " active" : ""}`}
+        onClick={() => useStore.getState().patchUi({ guestSheetOpen: !ui.guestSheetOpen, sheetOpen: false })}
+      >
+        <Users size={18} />
+      </IconButton>
+      <span className="spacer" />
+      {doc.underlay && (
+        <IconButton
+          label="Plan image"
+          className={ui.selection.includes("underlay") ? "active" : ""}
+          onClick={() => useStore.getState().patchUi({ selection: ["underlay"], sheetOpen: true })}
+        >
+          <ImageIcon size={18} />
+        </IconButton>
+      )}
+      <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => void loadJson(event)} />
+      <input ref={imageRef} type="file" accept="image/*" hidden onChange={(event) => void loadImage(event)} />
+      <input ref={csvRef} id="guest-csv-menu" type="file" accept=".csv,text/csv" hidden onChange={(event) => dispatchCsv(event)} />
+      {quickOpen && <QuickAdd onClose={() => setQuickOpen(false)} />}
+      {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {ui.calibratePoints.length === 2 && <DistancePrompt />}
+    </header>
+  );
+}
+
+function IconButton({
+  label,
+  className,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; children: ReactNode }) {
+  return (
+    <button type="button" className={`icon-button ${className ?? ""}`.trim()} title={label} aria-label={label} {...props}>
+      {children}
+    </button>
+  );
+}
 
 function ProjectName({ name }: { name: string }) {
   const [draft, setDraft] = useState(name);
@@ -43,242 +265,13 @@ function ProjectName({ name }: { name: string }) {
   );
 }
 
-export function Toolbar() {
-  const doc = useStore((state) => state.doc);
-  const ui = useStore((state) => state.ui);
-  const past = useStore((state) => state.past.length);
-  const future = useStore((state) => state.future.length);
-  const locked = doc.settings.layoutLocked;
-  const fileRef = useRef<HTMLInputElement>(null);
-  const imageRef = useRef<HTMLInputElement>(null);
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(false);
-
-  const zoom = (factor: number) => {
-    const state = useStore.getState();
-    const centerX = state.ui.canvasSize.w / 2;
-    const centerY = state.ui.canvasSize.h / 2;
-    state.patchUi({ viewport: zoomAt(state.ui.viewport, centerX, centerY, state.ui.viewport.zoom * factor) });
-  };
-  const fit = () => {
-    const state = useStore.getState();
-    if (state.ui.canvasSize.w < 20) return;
-    state.patchUi({ viewport: fitView(state.doc.boundary, state.ui.canvasSize.w, state.ui.canvasSize.h) });
-  };
-
-  return (
-    <header className="toolbar">
-      <ProjectName name={doc.name} />
-      <div className="seg" role="group" aria-label="Mode">
-        <button type="button" className={ui.mode === "layout" ? "active" : ""} onClick={() => useStore.getState().patchUi({ mode: "layout" })}>
-          Layout
-        </button>
-        <button
-          type="button"
-          className={ui.mode === "number" ? "active" : ""}
-          onClick={() =>
-            useStore.getState().patchUi({
-              mode: "number",
-              tool: "select",
-              numberNext: ui.numberStartAtZero ? 0 : 1,
-            })
-          }
-        >
-          Number
-        </button>
-      </div>
-      {ui.mode === "number" && (
-        <label className="check tight">
-          <input
-            type="checkbox"
-            checked={ui.numberStartAtZero}
-            onChange={(event) =>
-              useStore.getState().patchUi({
-                numberStartAtZero: event.target.checked,
-                numberNext: event.target.checked ? 0 : 1,
-              })
-            }
-          />
-          Start at 0
-        </label>
-      )}
-      <button type="button" disabled={past === 0} onClick={() => useStore.getState().undo()} title="Undo (Ctrl+Z)">
-        Undo
-      </button>
-      <button type="button" disabled={future === 0} onClick={() => useStore.getState().redo()} title="Redo (Ctrl+Y)">
-        Redo
-      </button>
-      <Menu label="Add" disabled={locked}>
-        {PLACES.map((item) => (
-          <button
-            type="button"
-            key={item.kind}
-            onClick={() => useStore.getState().patchUi({ tool: "place", placeKind: item.kind, mode: "layout" })}
-          >
-            {item.label}
-          </button>
-        ))}
-        <button type="button" onClick={() => useStore.getState().patchUi({ tool: "wall", wallStart: null, mode: "layout" })}>
-          Wall
-        </button>
-        <button type="button" onClick={() => setQuickOpen(true)}>
-          Quick-add tables…
-        </button>
-      </Menu>
-      <div className="seg" role="group" aria-label="Grid">
-        <button
-          type="button"
-          className={doc.settings.gridSize === 1 ? "active" : ""}
-          onClick={() => useStore.getState().commit((current) => ({ ...current, settings: { ...current.settings, gridSize: 1 } }))}
-        >
-          1 ft
-        </button>
-        <button
-          type="button"
-          className={doc.settings.gridSize === 0.5 ? "active" : ""}
-          onClick={() => useStore.getState().commit((current) => ({ ...current, settings: { ...current.settings, gridSize: 0.5 } }))}
-        >
-          6 in
-        </button>
-      </div>
-      <button
-        type="button"
-        className={doc.settings.snap ? "active" : ""}
-        onClick={() => useStore.getState().commit((current) => ({ ...current, settings: { ...current.settings, snap: !current.settings.snap } }))}
-      >
-        Snap
-      </button>
-      <button
-        type="button"
-        className={locked ? "active" : ""}
-        onClick={() => useStore.getState().commit((current) => ({ ...current, settings: { ...current.settings, layoutLocked: !current.settings.layoutLocked } }))}
-      >
-        {locked ? "Locked" : "Lock"}
-      </button>
-      <button
-        type="button"
-        className={`guests-toggle${ui.guestSheetOpen ? " active" : ""}`}
-        onClick={() => useStore.getState().patchUi({ guestSheetOpen: !ui.guestSheetOpen, sheetOpen: false })}
-      >
-        Guests
-      </button>
-      <button type="button" onClick={() => zoom(1 / 1.15)} aria-label="Zoom out">
-        −
-      </button>
-      <button type="button" onClick={fit}>
-        Fit
-      </button>
-      <button type="button" onClick={() => zoom(1.15)} aria-label="Zoom in">
-        +
-      </button>
-      <button type="button" className={ui.tool === "pan" ? "active" : ""} onClick={() => useStore.getState().patchUi({ tool: ui.tool === "pan" ? "select" : "pan" })}>
-        Pan
-      </button>
-      <button type="button" disabled={locked || ui.selection.length === 0} onClick={() => duplicateSelection()}>
-        Duplicate
-      </button>
-      <button type="button" disabled={locked || ui.selection.length === 0} onClick={() => removeSelection()}>
-        Delete
-      </button>
-      <span className="spacer" />
-      <button type="button" onClick={() => downloadProject(doc)}>
-        Save JSON
-      </button>
-      <button type="button" onClick={() => fileRef.current?.click()}>
-        Open JSON
-      </button>
-      <button type="button" onClick={() => setProjectsOpen(true)}>
-        Projects
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          if (window.confirm("Start a blank room? The current plan stays in Projects.")) {
-            useStore.getState().replace(createBlankProject());
-          }
-        }}
-      >
-        New
-      </button>
-      <button
-        type="button"
-        className="primary"
-        onClick={() => {
-          if (window.confirm("Open the venue template? The current plan stays in Projects.")) {
-            useStore.getState().replace(createVenueProject());
-          }
-        }}
-      >
-        New from template
-      </button>
-      <button type="button" onClick={() => imageRef.current?.click()} disabled={locked}>
-        Underlay
-      </button>
-      <button type="button" onClick={() => void showVenueImage()} disabled={locked}>
-        Venue image
-      </button>
-      {doc.underlay && (
-        <button type="button" className={ui.selection.includes("underlay") ? "active" : ""} onClick={() => useStore.getState().patchUi({ selection: ["underlay"], sheetOpen: true })}>
-          Image
-        </button>
-      )}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="application/json,.json"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (!file) return;
-          void readJsonFile(file).then((value) => {
-            const parsed = parseProject(value);
-            if (!parsed) {
-              window.alert("That file is not a seating plan.");
-              return;
-            }
-            useStore.getState().replace(parsed);
-          });
-        }}
-      />
-      <input
-        ref={imageRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (!file) return;
-          void readImageFile(file).then((image) => {
-            const frame = boundaryFrame(useStore.getState().doc.boundary);
-            useStore.getState().commit((current) =>
-              setUnderlay(current, {
-                dataUrl: image.dataUrl,
-                opacity: 0.45,
-                locked: false,
-                hidden: false,
-                x: frame.minX,
-                y: frame.minY,
-                width: Math.max(1, frame.maxX - frame.minX),
-                naturalWidth: image.width,
-                naturalHeight: image.height,
-              }),
-            );
-            useStore.getState().patchUi({ selection: ["underlay"], sheetOpen: true, tool: "select" });
-          });
-        }}
-      />
-      {quickOpen && <QuickAdd onClose={() => setQuickOpen(false)} />}
-      {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
-      {ui.calibratePoints.length === 2 && <DistancePrompt />}
-    </header>
-  );
+function confirmNew(message: string, run: () => void) {
+  if (window.confirm(message)) run();
 }
 
 function duplicateSelection() {
   const ids = useStore.getState().ui.selection.filter((id) => id !== "boundary");
-  if (ids.length === 0 || useStore.getState().doc.settings.layoutLocked) return;
+  if (ids.length === 0) return;
   const result = duplicateItems(useStore.getState().doc, ids);
   useStore.getState().commit(() => result.doc);
   useStore.getState().patchUi({ selection: result.ids });
@@ -286,7 +279,7 @@ function duplicateSelection() {
 
 function removeSelection() {
   const ids = useStore.getState().ui.selection.filter((id) => id !== "boundary" && id !== "underlay");
-  if (ids.length === 0 || useStore.getState().doc.settings.layoutLocked) return;
+  if (ids.length === 0) return;
   useStore.getState().commit((doc) => deleteItems(doc, ids));
   useStore.getState().patchUi({ selection: [] });
 }
@@ -302,6 +295,47 @@ async function showVenueImage() {
   });
   useStore.getState().commit((doc) => setUnderlay(doc, venueUnderlayPlacement(dataUrl)));
   useStore.getState().patchUi({ selection: ["underlay"], sheetOpen: true });
+}
+
+async function loadJson(event: React.ChangeEvent<HTMLInputElement>) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  const parsed = parseProject(await readJsonFile(file));
+  if (!parsed) {
+    window.alert("That file is not a seating plan.");
+    return;
+  }
+  useStore.getState().replace(parsed);
+}
+
+async function loadImage(event: React.ChangeEvent<HTMLInputElement>) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  const image = await readImageFile(file);
+  const frame = boundaryFrame(useStore.getState().doc.boundary);
+  useStore.getState().commit((current) =>
+    setUnderlay(current, {
+      dataUrl: image.dataUrl,
+      opacity: 0.45,
+      locked: false,
+      hidden: false,
+      x: frame.minX,
+      y: frame.minY,
+      width: Math.max(1, frame.maxX - frame.minX),
+      naturalWidth: image.width,
+      naturalHeight: image.height,
+    }),
+  );
+  useStore.getState().patchUi({ selection: ["underlay"], sheetOpen: true, tool: "select" });
+}
+
+function dispatchCsv(event: React.ChangeEvent<HTMLInputElement>) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  window.dispatchEvent(new CustomEvent("seating-import-csv", { detail: file }));
 }
 
 function QuickAdd({ onClose }: { onClose: () => void }) {
@@ -346,8 +380,12 @@ function QuickAdd({ onClose }: { onClose: () => void }) {
           </label>
         )}
         <div className="button-row">
-          <button type="submit" className="primary">Add</button>
-          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary">
+            Add
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
         </div>
       </form>
     </div>
@@ -362,8 +400,8 @@ function Projects({ onClose }: { onClose: () => void }) {
   return (
     <div className="modal-back" onMouseDown={onClose}>
       <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
-        <h2>Projects on this browser</h2>
-        {rows.length === 0 && <p className="muted">Nothing saved yet. Edits autosave here.</p>}
+        <h2>Recent projects</h2>
+        {rows.length === 0 && <p className="muted">Nothing else is saved in this browser yet.</p>}
         <ul className="project-list">
           {rows.map((row) => (
             <li key={row.id}>
@@ -382,7 +420,9 @@ function Projects({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ul>
-        <button type="button" onClick={onClose}>Close</button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
       </div>
     </div>
   );
@@ -399,9 +439,7 @@ function DistancePrompt() {
           event.preventDefault();
           const distance = Number(feet);
           if (!(distance > 0) || points.length < 2) return;
-          useStore.getState().commit((doc) =>
-            doc.underlay ? setUnderlay(doc, calibrateUnderlay(doc.underlay, points[0], points[1], distance)) : doc,
-          );
+          useStore.getState().commit((doc) => (doc.underlay ? setUnderlay(doc, calibrateUnderlay(doc.underlay, points[0], points[1], distance)) : doc));
           useStore.getState().patchUi({ calibratePoints: [], tool: "select" });
         }}
       >
@@ -412,7 +450,9 @@ function DistancePrompt() {
           <input type="number" min={0.1} step={0.1} value={feet} onChange={(event) => setFeet(event.target.value)} autoFocus />
         </label>
         <div className="button-row">
-          <button type="submit" className="primary">Set scale</button>
+          <button type="submit" className="primary">
+            Set scale
+          </button>
           <button type="button" onClick={() => useStore.getState().patchUi({ calibratePoints: [], tool: "select" })}>
             Cancel
           </button>
@@ -421,4 +461,3 @@ function DistancePrompt() {
     </div>
   );
 }
-

@@ -1,4 +1,5 @@
 import { parseGuestCsv, type CsvPreview, type ImportedGroup } from "../lib/csv";
+import { packedSeatIds } from "../lib/pack";
 import { displayName, splitName } from "../lib/names";
 import { assignTableNumber } from "../lib/numbering";
 import { addTable } from "./ops";
@@ -96,6 +97,15 @@ export function setGroupOverride(doc: ProjectDocument, groupId: string, override
 
 export function setGroupTags(doc: ProjectDocument, groupId: string, tags: string[]): ProjectDocument {
   return { ...doc, groups: doc.groups.map((group) => (group.id === groupId ? { ...group, tags: cleanTags(tags) } : group)) };
+}
+
+export function renamePerson(doc: ProjectDocument, personId: string, full: string): ProjectDocument {
+  const parsed = splitName(full);
+  if (!parsed.full) return doc;
+  return {
+    ...doc,
+    people: doc.people.map((person) => (person.id === personId ? { ...person, full: parsed.full, first: parsed.first, last: parsed.last } : person)),
+  };
 }
 
 export function setPersonTags(doc: ProjectDocument, personId: string, tags: string[]): ProjectDocument {
@@ -257,12 +267,12 @@ export function plannedNumbers(existing: number[], requests: number[]): { reques
 
 function createNumberedTable(doc: ProjectDocument, requested: number): { doc: ProjectDocument; id: string; number: number | null } {
   const frame = boundaryFrame(doc.boundary);
-  const extras = doc.tables.filter((table) => table.x > frame.maxX + 1).length;
+  const extras = doc.tables.filter((table) => table.y > frame.maxY + 1).length;
   const id = createId("table");
   let next = addTable(doc, {
     id,
-    x: frame.maxX + 6,
-    y: frame.minY + 4 + extras * 8,
+    x: frame.minX + 4 + extras * 8,
+    y: frame.maxY + 5,
     shape: "round",
     minCapacity: 10,
     maxCapacity: 10,
@@ -278,21 +288,12 @@ function setNumber(doc: ProjectDocument, id: string, requested: number): Project
 }
 
 export function syncSeating(doc: ProjectDocument): ProjectDocument {
-  const wanted = new Map<string, string[]>();
-  for (const group of doc.groups) {
-    if (!group.tableId || !doc.tables.some((table) => table.id === group.tableId)) continue;
-    const list = wanted.get(group.tableId) ?? [];
-    for (const id of group.memberIds) if (!list.includes(id)) list.push(id);
-    wanted.set(group.tableId, list);
-  }
   let changed = false;
   const tables = doc.tables.map((table) => {
-    const ids = wanted.get(table.id) ?? [];
-    const kept = table.guestIds.filter((id) => ids.includes(id));
-    const added = ids.filter((id) => !kept.includes(id));
-    const guestIds = [...kept, ...added];
+    const guestIds = packedSeatIds(doc, table.id);
     if (guestIds.length !== table.guestIds.length || guestIds.some((id, index) => id !== table.guestIds[index])) changed = true;
-    return guestIds === table.guestIds ? table : { ...table, guestIds };
+    else return table;
+    return { ...table, guestIds };
   });
   const groups = doc.groups.map((group) => {
     if (group.tableId && !doc.tables.some((table) => table.id === group.tableId)) {

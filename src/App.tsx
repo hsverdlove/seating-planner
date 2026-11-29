@@ -10,6 +10,8 @@ import { useStore } from "./state/store";
 export function App() {
   const [ready, setReady] = useState(false);
   const doc = useStore((state) => state.doc);
+  const guestsCollapsed = useStore((state) => state.ui.guestsCollapsed);
+  const propertiesCollapsed = useStore((state) => state.ui.propertiesCollapsed);
 
   useEffect(() => {
     let cancel = false;
@@ -62,7 +64,6 @@ export function App() {
       }
       if (meta && key === "d") {
         event.preventDefault();
-        if (state.doc.settings.layoutLocked) return;
         const ids = state.ui.selection.filter((id) => id !== "boundary");
         if (ids.length === 0) return;
         const result = duplicateItems(state.doc, ids);
@@ -86,7 +87,6 @@ export function App() {
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
-        if (state.doc.settings.layoutLocked) return;
         if (state.ui.selectedVertex !== null && state.ui.selection.includes("boundary") && state.doc.boundary.length > 3) {
           const index = state.ui.selectedVertex;
           event.preventDefault();
@@ -122,7 +122,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app">
+    <div className={`app${guestsCollapsed ? " guests-collapsed" : ""}${propertiesCollapsed ? " props-collapsed" : ""}`}>
       <Toolbar />
       <GuestPanel />
       <FloorPlan />

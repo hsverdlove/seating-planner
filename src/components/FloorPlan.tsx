@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
 import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
+import { groupIdForPerson } from "../lib/pack";
 import { niceScaleFeet } from "../lib/units";
+import { groupDisplayName } from "../model/guests";
 import { clientToWorld, fitView, zoomAt } from "../lib/view";
 import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
 import { addWall, chairsFor, moveVertex, placeAt, rotateItem, setTableNumber, translateItems } from "../model/ops";
 import type { ProjectDocument, TableItem, Vec, VenueElement } from "../model/types";
 import { useStore, type Viewport } from "../state/store";
+
+type Tip = { kind: "table"; id: string; x: number; y: number } | { kind: "chair"; id: string; chair: number; x: number; y: number };
 
 type Preview =
   | { kind: "move"; ids: string[]; dx: number; dy: number; guides: Guide[] }
@@ -41,6 +45,7 @@ export function FloorPlan() {
   const space = useRef(false);
   const fitted = useRef<string | null>(null);
   const [hover, setHover] = useState<Vec | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
 
   const setPreview = (next: Preview | null) => {
     previewRef.current = next;
@@ -223,7 +228,8 @@ export function FloorPlan() {
     if (id && id !== "boundary") {
       const selection = state.ui.selection;
       let nextSelection = selection;
-      if (event.shiftKey) nextSelection = selection.includes(id) ? selection.filter((item) => item !== id) : [...selection, id];
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey || state.ui.multiSelect;
+      if (additive) nextSelection = selection.includes(id) ? selection.filter((item) => item !== id) : [...selection, id];
       else if (!selection.includes(id)) nextSelection = [id];
       state.patchUi({ selection: nextSelection, selectedVertex: null });
       if (!locked && event.button === 0 && nextSelection.includes(id) && id !== "underlay") {
@@ -323,6 +329,7 @@ export function FloorPlan() {
     const state = useStore.getState();
     const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
     if (state.ui.tool === "wall" || state.ui.tool === "calibrate") setHover(point);
+    if (!gesture.current?.moved) updateTip(event, svg);
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
     const moved = Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > 3;
@@ -396,6 +403,7 @@ export function FloorPlan() {
   }
 
   function onPointerUp(event: React.PointerEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     const current = gesture.current;
@@ -403,6 +411,8 @@ export function FloorPlan() {
     gesture.current = null;
     const snap = previewRef.current;
     setPreview(null);
+    if (svg && !current.moved) updateTip(event, svg);
+    else setTip(null);
     if (!current.moved || !snap) return;
     const store = useStore.getState();
     if (snap.kind === "move") store.commit((currentDoc) => translateItems(currentDoc, snap.ids, snap.dx, snap.dy));
@@ -421,6 +431,24 @@ export function FloorPlan() {
       });
       store.patchUi({ selection: ids });
     }
+  }
+
+  function updateTip(event: React.PointerEvent, svg: SVGSVGElement) {
+    const target = event.target as Element;
+    const chairEl = target.closest("[data-chair]");
+    const host = chairEl ?? target.closest("[data-id]");
+    const id = host?.getAttribute("data-id") ?? "";
+    const rect = svg.getBoundingClientRect();
+    const point = { x: event.clientX - rect.left + 14, y: event.clientY - rect.top + 16 };
+    if (chairEl && id) {
+      setTip({ kind: "chair", id, chair: Number(chairEl.getAttribute("data-chair")), ...point });
+      return;
+    }
+    if (id && useStore.getState().doc.tables.some((table) => table.id === id)) {
+      setTip({ kind: "table", id, ...point });
+      return;
+    }
+    if (event.pointerType !== "touch") setTip(null);
   }
 
   function onDoubleClick(event: React.MouseEvent<SVGSVGElement>) {
@@ -442,6 +470,8 @@ export function FloorPlan() {
   const grid = gridLines(view, ui.canvasSize.w, ui.canvasSize.h, doc.settings.gridSize);
   const selected = new Set(ui.selection);
   const scaleFeet = niceScaleFeet(view.zoom);
+  const hotGroup =
+    tip?.kind === "chair" ? groupIdForPerson(visualDoc, visualDoc.tables.find((item) => item.id === tip.id)?.guestIds[tip.chair] ?? "") : null;
 
   return (
     <div className="canvas-wrap">
@@ -490,7 +520,17 @@ export function FloorPlan() {
             <ElementView key={element.id} element={element} zoom={view.zoom} active={selected.has(element.id)} locked={locked} />
           ))}
           {visualDoc.tables.map((table) => (
-            <TableView key={table.id} table={table} zoom={view.zoom} active={selected.has(table.id)} locked={locked} />
+            <TableView
+              key={table.id}
+              table={table}
+              doc={visualDoc}
+              zoom={view.zoom}
+              active={selected.has(table.id)}
+              locked={locked}
+              hotTable={tip?.kind === "table" && tip.id === table.id}
+              hotGroup={hotGroup}
+              hotChair={tip?.kind === "chair" && tip.id === table.id ? tip.chair : null}
+            />
           ))}
           <polygon points={points} className="boundary" pointerEvents="none" />
           {selected.has("boundary") &&
@@ -554,10 +594,23 @@ export function FloorPlan() {
       </div>
       {ui.mode === "number" && (
         <div className="mode-banner">
-          Click tables in order. Next number is {ui.numberNext}.
-          {ui.numberStartAtZero ? " Starting at 0." : " Starting at 1."}
+          <span>Click tables in order. Next number is {ui.numberNext}.</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={ui.numberStartAtZero}
+              onChange={(event) =>
+                useStore.getState().patchUi({
+                  numberStartAtZero: event.target.checked,
+                  numberNext: event.target.checked ? 0 : 1,
+                })
+              }
+            />
+            Start at 0
+          </label>
         </div>
       )}
+      {tip && <PlanTip tip={tip} doc={visualDoc} />}
       {ui.tool === "place" && <div className="mode-banner">Click the plan to place it. Esc cancels.</div>}
       {ui.tool === "wall" && <div className="mode-banner">Click the start of the wall, then the end.</div>}
       {ui.tool === "calibrate" && (
@@ -601,11 +654,30 @@ function applyPreview(doc: ProjectDocument, preview: Preview | null): ProjectDoc
   return doc;
 }
 
-function TableView({ table, zoom, active, locked }: { table: TableItem; zoom: number; active: boolean; locked: boolean }) {
+function TableView({
+  table,
+  doc,
+  zoom,
+  active,
+  locked,
+  hotTable,
+  hotGroup,
+  hotChair,
+}: {
+  table: TableItem;
+  doc: ProjectDocument;
+  zoom: number;
+  active: boolean;
+  locked: boolean;
+  hotTable: boolean;
+  hotGroup: string | null;
+  hotChair: number | null;
+}) {
   const box = tableBox(table);
   const over = table.guestIds.length > table.maxCapacity;
   const chairs = chairsFor(table);
-  const font = Math.max(table.shape === "round" ? 1.15 : 0.8, 14 / zoom);
+  const font = Math.min(table.width * 0.5, Math.max(2.6, 32 / zoom));
+  const hot = hotTable;
   return (
     <g data-id={table.id} className={active ? "is-active" : undefined} transform={`translate(${table.x} ${table.y}) rotate(${table.rotation})`}>
       {table.shape === "round" ? (
@@ -613,13 +685,16 @@ function TableView({ table, zoom, active, locked }: { table: TableItem; zoom: nu
       ) : (
         <rect x={-box.width / 2 - 1.2} y={-box.height / 2 - 1.2} width={box.width + 2.4} height={box.height + 2.4} fill="transparent" />
       )}
-      {chairs.map((chair) => (
-        <ChairGlyph key={chair.index} chair={chair} />
-      ))}
-      {table.shape === "round" && <circle r={table.width / 2} className={over ? "table-top over" : "table-top"} />}
-      {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={over ? "table-top over" : "table-top"} />}
+      {chairs.map((chair) => {
+        const personId = table.guestIds[chair.index];
+        const groupId = personId ? groupIdForPerson(doc, personId) : null;
+        const inGroup = Boolean(groupId && groupId === hotGroup);
+        return <ChairGlyph key={chair.index} tableId={table.id} chair={chair} groupId={groupId} hot={inGroup || chair.index === hotChair} />;
+      })}
+      {table.shape === "round" && <circle r={table.width / 2} className={topClass(over, hot)} />}
+      {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} className={topClass(over, hot)} />}
       {table.shape === "rect" && (
-        <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={over ? "table-top over" : "table-top"} />
+        <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot)} />
       )}
       <g transform={`rotate(${-table.rotation})`} pointerEvents="none">
         <text className="table-number" y={table.name ? -0.08 : 0.08} fontSize={font}>
@@ -646,14 +721,51 @@ function TableView({ table, zoom, active, locked }: { table: TableItem; zoom: nu
   );
 }
 
-function ChairGlyph({ chair }: { chair: ChairPlacement }) {
+function topClass(over: boolean, hot: boolean): string {
+  return ["table-top", over ? "over" : "", hot ? "hot" : ""].filter(Boolean).join(" ");
+}
+
+function ChairGlyph({ tableId, chair, groupId, hot }: { tableId: string; chair: ChairPlacement; groupId: string | null; hot: boolean }) {
   const w = CHAIR_WIDTH;
   const d = CHAIR_DEPTH;
   return (
-    <g className={chair.occupied ? "chair occupied" : "chair"} transform={`translate(${chair.x} ${chair.y}) rotate(${chair.rotation + 90})`} pointerEvents="none">
+    <g
+      data-id={tableId}
+      data-chair={chair.index}
+      data-group={groupId ?? ""}
+      className={["chair", chair.occupied ? "occupied" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
+      transform={`translate(${chair.x} ${chair.y}) rotate(${chair.rotation + 90})`}
+    >
       <rect x={-w / 2} y={-d * 0.15} width={w} height={d * 0.62} rx={0.18} />
       <path d={`M ${-w / 2} ${-d * 0.05} Q 0 ${-d * 0.62} ${w / 2} ${-d * 0.05}`} />
     </g>
+  );
+}
+
+function PlanTip({ tip, doc }: { tip: Tip; doc: ProjectDocument }) {
+  const table = doc.tables.find((item) => item.id === tip.id);
+  if (!table) return null;
+  if (tip.kind === "table") {
+    const people = table.guestIds.map((id) => doc.people.find((person) => person.id === id)?.full).filter(Boolean);
+    return (
+      <div className="plan-tip" style={{ left: tip.x, top: tip.y }}>
+        <strong>{table.number === null ? "Table" : `Table ${table.number}`}</strong>
+        <span>
+          {people.length} guest{people.length === 1 ? "" : "s"}
+          {table.maxCapacity ? ` · max ${table.maxCapacity}` : ""}
+        </span>
+        {people.length > 0 && <span>{people.join(", ")}</span>}
+      </div>
+    );
+  }
+  const personId = table.guestIds[tip.chair];
+  const person = doc.people.find((item) => item.id === personId);
+  const group = person ? doc.groups.find((item) => item.id === person.groupId || item.memberIds.includes(person.id)) : undefined;
+  return (
+    <div className="plan-tip" style={{ left: tip.x, top: tip.y }}>
+      <strong>{person ? person.full : "Unassigned"}</strong>
+      {group && <span>{groupDisplayName(doc, group)}</span>}
+    </div>
   );
 }
 

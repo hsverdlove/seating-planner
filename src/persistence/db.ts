@@ -1,3 +1,4 @@
+import { filenameFromPrompt, suggestedProjectFilename } from "../lib/files";
 import type { ProjectDocument } from "../model/types";
 import { parseProject } from "../model/parse";
 
@@ -56,15 +57,43 @@ export async function listProjects(): Promise<Pick<ProjectDocument, "id" | "name
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 
-export function downloadProject(doc: ProjectDocument) {
-  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
+export function downloadNamedFile(filename: string, contents: string, type: string) {
+  const blob = new Blob([contents], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  const safe = doc.name.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "seating";
-  link.download = `${safe}.json`;
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+type SavePicker = (options: {
+  suggestedName?: string;
+  types?: { description: string; accept: Record<string, string[]> }[];
+}) => Promise<{ createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }>;
+
+/** Ask for a filename. Uses the system save dialog when the browser has one. */
+export async function saveProjectFile(doc: ProjectDocument): Promise<void> {
+  const suggested = suggestedProjectFilename(doc.name);
+  const body = JSON.stringify(doc, null, 2);
+  const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    try {
+      const handle = await picker({
+        suggestedName: suggested,
+        types: [{ description: "Seating plan", accept: { "application/json": [".json"] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(body);
+      await writable.close();
+      return;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+  const filename = filenameFromPrompt(window.prompt("Save project as", suggested));
+  if (!filename) return;
+  downloadNamedFile(filename, body, "application/json");
 }
 
 export function readJsonFile(file: File): Promise<unknown> {

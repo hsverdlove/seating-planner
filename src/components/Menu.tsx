@@ -3,11 +3,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 /** Toolbar dropdown. Closes on an outside click or tap, and on Escape. */
 export function Menu({
   label,
+  icon,
   disabled,
+  persist,
   children,
 }: {
   label: string;
+  icon?: ReactNode;
   disabled?: boolean;
+  /** Keep the menu open when an item inside it is clicked. */
+  persist?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -40,16 +45,18 @@ export function Menu({
     <div className="menu" ref={ref}>
       <button
         type="button"
-        className={open ? "active" : ""}
+        className={`${icon ? "icon-button" : ""} ${open ? "active" : ""}`.trim()}
         disabled={disabled}
+        title={label}
+        aria-label={label}
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
       >
-        {label}
+        {icon ?? label}
       </button>
       {open && (
-        <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>
+        <div className="menu-pop" role="menu" onClick={persist ? undefined : () => setOpen(false)}>
           {children}
         </div>
       )}

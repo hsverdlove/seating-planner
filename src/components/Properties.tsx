@@ -1,10 +1,25 @@
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceBetween,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceBetween,
+  FlipHorizontal2,
+  FlipVertical2,
+  PanelRightClose,
+  PanelRightOpen,
+} from "lucide-react";
+import type { ButtonHTMLAttributes } from "react";
+import { sharedValue } from "../lib/values";
 import { boundaryFrame, stageSize } from "../model/measure";
 import {
   alignItems,
   changeTableShape,
   deleteItems,
   distributeItems,
-  duplicateItems,
   mirrorItems,
   rotateItem,
   setTableCapacity,
@@ -21,13 +36,21 @@ import { useStore } from "../state/store";
 export function Properties() {
   const doc = useStore((state) => state.doc);
   const ui = useStore((state) => state.ui);
-  const locked = doc.settings.layoutLocked;
   const selectedTables = doc.tables.filter((table) => ui.selection.includes(table.id));
   const selectedElements = doc.elements.filter((element) => ui.selection.includes(element.id));
   const summary = selectionSummary(selectedTables, selectedElements, ui.selection);
 
   return (
-    <aside className={`properties${ui.selection.length ? " visible" : ""}${ui.sheetOpen ? " open" : ""}`}>
+    <aside className={`properties${ui.propertiesCollapsed ? " collapsed" : ""}${ui.selection.length ? " visible" : ""}${ui.sheetOpen ? " open" : ""}`}>
+      <button
+        type="button"
+        className="pane-toggle"
+        title={ui.propertiesCollapsed ? "Show properties" : "Hide properties"}
+        aria-label={ui.propertiesCollapsed ? "Show properties" : "Hide properties"}
+        onClick={() => useStore.getState().patchUi({ propertiesCollapsed: !ui.propertiesCollapsed })}
+      >
+        {ui.propertiesCollapsed ? <PanelRightOpen size={18} /> : <PanelRightClose size={18} />}
+      </button>
       <button
         type="button"
         className="sheet-handle"
@@ -40,19 +63,14 @@ export function Properties() {
       </button>
       <div className="properties-body">
         <h2>{summary}</h2>
-        {ui.selection.length > 1 && (
-          <Arrange locked={locked} count={ui.selection.length} ids={ui.selection} />
-        )}
-        {selectedTables.length === 1 && selectedElements.length === 0 && (
-          <TableFields table={selectedTables[0]} locked={locked} />
-        )}
-        {selectedElements.length === 1 && selectedTables.length === 0 && (
-          <ElementFields element={selectedElements[0]} locked={locked} />
-        )}
+        {ui.selection.length > 1 && <Arrange ids={ui.selection} />}
+        {selectedTables.length > 1 && selectedElements.length === 0 && <MultiTableFields tables={selectedTables} />}
+        {selectedTables.length === 1 && selectedElements.length === 0 && <TableFields table={selectedTables[0]} />}
+        {selectedElements.length === 1 && selectedTables.length === 0 && <ElementFields element={selectedElements[0]} />}
         {ui.selection.includes("boundary") && selectedTables.length === 0 && selectedElements.length === 0 && (
-          <BoundaryFields locked={locked} vertex={ui.selectedVertex} />
+          <BoundaryFields vertex={ui.selectedVertex} />
         )}
-        {ui.selection.includes("underlay") && doc.underlay && <UnderlayFields locked={locked} />}
+        {ui.selection.includes("underlay") && doc.underlay && <UnderlayFields />}
         {ui.selection.length === 0 && (
           <div className="help">
             <p>Select a table or anything else on the plan. Drag to move it. Scroll or pinch to zoom.</p>
@@ -68,8 +86,8 @@ export function Properties() {
             </p>
           </div>
         )}
-        {ui.selection.length > 0 && !locked && (
-          <button type="button" className="danger" onClick={() => remove(ui.selection)}>
+        {ui.selection.length > 0 && (
+          <button type="button" className="danger" title="Delete" onClick={() => remove(ui.selection)}>
             Delete
           </button>
         )}
@@ -113,32 +131,156 @@ function elementTitle(element: VenueElement): string {
   }
 }
 
-function Arrange({ locked, count, ids }: { locked: boolean; count: number; ids: string[] }) {
+function Arrange({ ids }: { ids: string[] }) {
   const run = (recipe: (doc: ReturnType<typeof useStore.getState>["doc"]) => ReturnType<typeof useStore.getState>["doc"]) => {
-    if (locked) return;
     useStore.getState().commit(recipe);
   };
+  const few = ids.length < 2;
+  const crowd = ids.length < 3;
   return (
-    <section>
-      <p className="muted">{count} items</p>
-      <div className="button-row">
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "left"))}>Left</button>
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "centerX"))}>Center</button>
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "right"))}>Right</button>
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "top"))}>Top</button>
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "centerY"))}>Middle</button>
-        <button type="button" disabled={locked || count < 2} onClick={() => run((doc) => alignItems(doc, ids, "bottom"))}>Bottom</button>
-        <button type="button" disabled={locked || count < 3} onClick={() => run((doc) => distributeItems(doc, ids, "horizontal"))}>Distribute ↔</button>
-        <button type="button" disabled={locked || count < 3} onClick={() => run((doc) => distributeItems(doc, ids, "vertical"))}>Distribute ↕</button>
-        <button type="button" disabled={locked} onClick={() => run((doc) => mirrorItems(doc, ids, "horizontal"))}>Mirror ↔</button>
-        <button type="button" disabled={locked} onClick={() => run((doc) => mirrorItems(doc, ids, "vertical"))}>Mirror ↕</button>
-        <button type="button" disabled={locked} onClick={() => duplicate(ids)}>Duplicate</button>
+    <section className="align-tray" aria-label="Align">
+      <div className="tool-group">
+        <AlignButton label="Align left" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "left"))}><AlignStartVertical size={18} /></AlignButton>
+        <AlignButton label="Align center" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "centerX"))}><AlignCenterVertical size={18} /></AlignButton>
+        <AlignButton label="Align right" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "right"))}><AlignEndVertical size={18} /></AlignButton>
+        <AlignButton label="Distribute horizontally" disabled={crowd} onClick={() => run((doc) => distributeItems(doc, ids, "horizontal"))}><AlignHorizontalSpaceBetween size={18} /></AlignButton>
+      </div>
+      <div className="tool-group">
+        <AlignButton label="Align top" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "top"))}><AlignStartHorizontal size={18} /></AlignButton>
+        <AlignButton label="Align middle" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "centerY"))}><AlignCenterHorizontal size={18} /></AlignButton>
+        <AlignButton label="Align bottom" disabled={few} onClick={() => run((doc) => alignItems(doc, ids, "bottom"))}><AlignEndHorizontal size={18} /></AlignButton>
+        <AlignButton label="Distribute vertically" disabled={crowd} onClick={() => run((doc) => distributeItems(doc, ids, "vertical"))}><AlignVerticalSpaceBetween size={18} /></AlignButton>
+      </div>
+      <div className="tool-group">
+        <AlignButton label="Mirror horizontally" onClick={() => run((doc) => mirrorItems(doc, ids, "horizontal"))}><FlipHorizontal2 size={18} /></AlignButton>
+        <AlignButton label="Mirror vertically" onClick={() => run((doc) => mirrorItems(doc, ids, "vertical"))}><FlipVertical2 size={18} /></AlignButton>
       </div>
     </section>
   );
 }
 
-function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
+function AlignButton({ label, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button type="button" className="icon-button" title={label} aria-label={label} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function MultiTableFields({ tables }: { tables: TableItem[] }) {
+  const ids = tables.map((table) => table.id);
+  const shape = sharedValue(tables.map((table) => table.shape));
+  const min = sharedValue(tables.map((table) => table.minCapacity));
+  const max = sharedValue(tables.map((table) => table.maxCapacity));
+  const width = sharedValue(tables.map((table) => table.width));
+  const height = sharedValue(tables.map((table) => table.height));
+  const fromCap = sharedValue(tables.map((table) => table.sizeFromCapacity));
+  const oneSided = sharedValue(tables.map((table) => table.oneSided));
+  const endChairs = sharedValue(tables.map((table) => table.endChairs));
+  const rects = tables.every((table) => table.shape === "rect");
+  const apply = (recipe: (doc: ReturnType<typeof useStore.getState>["doc"], id: string) => ReturnType<typeof useStore.getState>["doc"]) => {
+    useStore.getState().commit((doc) => ids.reduce((current, id) => recipe(current, id), doc));
+  };
+  return (
+    <section className="fields">
+      <p className="muted">{tables.length} tables. Numbers stay individual. Mixed fields apply to every selected table when you change them.</p>
+      <label>
+        Shape
+        <select
+          value={shape.mixed ? "" : shape.value}
+          onChange={(event) => apply((doc, id) => changeTableShape(doc, id, event.target.value as TableShape))}
+        >
+          {shape.mixed && <option value="">Mixed</option>}
+          <option value="round">Round</option>
+          <option value="oval">Oval</option>
+          <option value="rect">Rectangular</option>
+        </select>
+      </label>
+      <div className="split">
+        <MixedNumber label="Min seats" mixed={min.mixed} value={min.value} onCommit={(value) => apply((doc, id) => setTableCapacity(doc, id, { minCapacity: value }))} />
+        <MixedNumber label="Max seats" mixed={max.mixed} value={max.value} onCommit={(value) => apply((doc, id) => setTableCapacity(doc, id, { maxCapacity: value }))} />
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!fromCap.mixed && Boolean(fromCap.value)}
+          ref={(element) => {
+            if (element) element.indeterminate = fromCap.mixed;
+          }}
+          onChange={(event) =>
+            apply((doc, id) => {
+              const flagged = updateTable(doc, id, { sizeFromCapacity: event.target.checked });
+              return event.target.checked ? setTableCapacity(flagged, id, {}) : flagged;
+            })
+          }
+        />
+        Size follows capacity
+      </label>
+      <div className="split">
+        <MixedNumber label="Width (ft)" mixed={width.mixed} value={width.value} step={0.5} onCommit={(value) => apply((doc, id) => setTableSize(doc, id, { width: value }))} />
+        <MixedNumber label="Depth (ft)" mixed={height.mixed} value={height.value} step={0.5} onCommit={(value) => apply((doc, id) => setTableSize(doc, id, { height: value }))} />
+      </div>
+      {rects && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!oneSided.mixed && Boolean(oneSided.value)}
+              ref={(element) => {
+                if (element) element.indeterminate = oneSided.mixed;
+              }}
+              onChange={(event) => apply((doc, id) => updateTable(doc, id, { oneSided: event.target.checked }))}
+            />
+            One-sided seating
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!endChairs.mixed && Boolean(endChairs.value)}
+              ref={(element) => {
+                if (element) element.indeterminate = endChairs.mixed;
+              }}
+              onChange={(event) => apply((doc, id) => updateTable(doc, id, { endChairs: event.target.checked }))}
+            />
+            Chairs on the short ends
+          </label>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MixedNumber({
+  label,
+  mixed,
+  value,
+  step = 1,
+  onCommit,
+}: {
+  label: string;
+  mixed: boolean;
+  value: number | undefined;
+  step?: number;
+  onCommit: (value: number) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        step={step}
+        placeholder={mixed ? "Mixed" : undefined}
+        value={mixed ? "" : (value ?? "")}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isFinite(next)) onCommit(next);
+        }}
+      />
+    </label>
+  );
+}
+
+function TableFields({ table }: { table: TableItem }) {
   const commit = useStore.getState().commit;
   return (
     <section className="fields">
@@ -170,7 +312,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
         Shape
         <select
           value={table.shape}
-          disabled={locked}
           onChange={(event) => commit((doc) => changeTableShape(doc, table.id, event.target.value as TableShape))}
         >
           <option value="round">Round</option>
@@ -184,7 +325,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
             <input
               type="checkbox"
               checked={table.oneSided}
-              disabled={locked}
               onChange={(event) => commit((doc) => updateTable(doc, table.id, { oneSided: event.target.checked }))}
             />
             One-sided seating
@@ -194,7 +334,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
               <input
                 type="checkbox"
                 checked={table.endChairs}
-                disabled={locked}
                 onChange={(event) => commit((doc) => updateTable(doc, table.id, { endChairs: event.target.checked }))}
               />
               Chairs on the short ends
@@ -226,7 +365,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
         <input
           type="checkbox"
           checked={table.sizeFromCapacity}
-          disabled={locked}
           onChange={(event) => {
             const enabled = event.target.checked;
             commit((doc) => {
@@ -247,7 +385,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
             type="number"
             min={1}
             step={0.5}
-            disabled={locked}
             value={round1(table.width)}
             onChange={(event) => commit((doc) => setTableSize(doc, table.id, { width: Number(event.target.value) }))}
           />
@@ -259,7 +396,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
               type="number"
               min={1}
               step={0.5}
-              disabled={locked}
               value={round1(table.height)}
               onChange={(event) => commit((doc) => setTableSize(doc, table.id, { height: Number(event.target.value) }))}
             />
@@ -271,7 +407,6 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
         <input
           type="number"
           step={15}
-          disabled={locked}
           value={Math.round(table.rotation)}
           onChange={(event) => commit((doc) => rotateItem(doc, table.id, Number(event.target.value)))}
         />
@@ -279,18 +414,18 @@ function TableFields({ table, locked }: { table: TableItem; locked: boolean }) {
       <div className="split">
         <label>
           X (ft)
-          <input type="number" step={0.5} disabled={locked} value={round1(table.x)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { x: Number(event.target.value) }))} />
+          <input type="number" step={0.5} value={round1(table.x)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { x: Number(event.target.value) }))} />
         </label>
         <label>
           Y (ft)
-          <input type="number" step={0.5} disabled={locked} value={round1(table.y)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { y: Number(event.target.value) }))} />
+          <input type="number" step={0.5} value={round1(table.y)} onChange={(event) => commit((doc) => updateTable(doc, table.id, { y: Number(event.target.value) }))} />
         </label>
       </div>
     </section>
   );
 }
 
-function ElementFields({ element, locked }: { element: VenueElement; locked: boolean }) {
+function ElementFields({ element }: { element: VenueElement }) {
   const commit = useStore.getState().commit;
   const patch = (partial: object) => commit((doc) => updateElement(doc, element.id, partial));
   return (
@@ -299,31 +434,30 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
         <div className="split">
           <label>
             X (ft)
-            <input type="number" step={0.5} disabled={locked} value={round1(element.x)} onChange={(event) => patch({ x: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.x)} onChange={(event) => patch({ x: Number(event.target.value) })} />
           </label>
           <label>
             Y (ft)
-            <input type="number" step={0.5} disabled={locked} value={round1(element.y)} onChange={(event) => patch({ y: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.y)} onChange={(event) => patch({ y: Number(event.target.value) })} />
           </label>
         </div>
       )}
       {element.kind !== "wall" && element.kind !== "pillar" && (
         <label>
           Rotation
-          <input type="number" step={15} disabled={locked} value={Math.round(element.rotation)} onChange={(event) => commit((doc) => rotateItem(doc, element.id, Number(event.target.value)))} />
+          <input type="number" step={15} value={Math.round(element.rotation)} onChange={(event) => commit((doc) => rotateItem(doc, element.id, Number(event.target.value)))} />
         </label>
       )}
       {element.kind === "danceFloor" && (
         <>
           <label>
             Shape
-            <select disabled={locked} value={element.shape} onChange={(event) => patch({ shape: event.target.value as "circle" | "rect" })}>
+            <select value={element.shape} onChange={(event) => patch({ shape: event.target.value as "circle" | "rect" })}>
               <option value="circle">Circle</option>
               <option value="rect">Rectangle</option>
             </select>
           </label>
           <SizeFields
-            locked={locked}
             width={element.width}
             height={element.height}
             round={element.shape === "circle"}
@@ -336,7 +470,7 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
         <>
           <label>
             Stage type
-            <select disabled={locked} value={element.mode} onChange={(event) => patch({ mode: event.target.value as "rect" | "decks" })}>
+            <select value={element.mode} onChange={(event) => patch({ mode: event.target.value as "rect" | "decks" })}>
               <option value="decks">4 ft deck units</option>
               <option value="rect">Single rectangle</option>
             </select>
@@ -345,15 +479,15 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
             <div className="split">
               <label>
                 Decks across
-                <input type="number" min={1} max={12} disabled={locked} value={element.decksX} onChange={(event) => patch({ decksX: Number(event.target.value) })} />
+                <input type="number" min={1} max={12} value={element.decksX} onChange={(event) => patch({ decksX: Number(event.target.value) })} />
               </label>
               <label>
                 Decks deep
-                <input type="number" min={1} max={8} disabled={locked} value={element.decksY} onChange={(event) => patch({ decksY: Number(event.target.value) })} />
+                <input type="number" min={1} max={8} value={element.decksY} onChange={(event) => patch({ decksY: Number(event.target.value) })} />
               </label>
             </div>
           ) : (
-            <SizeFields locked={locked} width={element.width} height={element.height} onWidth={(width) => patch({ width })} onHeight={(height) => patch({ height })} />
+            <SizeFields width={element.width} height={element.height} onWidth={(width) => patch({ width })} onHeight={(height) => patch({ height })} />
           )}
           <p className="muted">{formatFeet(stageSize(element).width)} by {formatFeet(stageSize(element).height)}</p>
         </>
@@ -364,18 +498,18 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
             Label
             <input value={element.label} onChange={(event) => patch({ label: event.target.value })} />
           </label>
-          <SizeFields locked={locked} width={element.width} height={element.height} onWidth={(width) => patch({ width })} onHeight={(height) => patch({ height })} />
+          <SizeFields width={element.width} height={element.height} onWidth={(width) => patch({ width })} onHeight={(height) => patch({ height })} />
         </>
       )}
       {(element.kind === "door" || element.kind === "window") && (
         <label>
           Width (ft)
-          <input type="number" min={1} step={0.5} disabled={locked} value={round1(element.width)} onChange={(event) => patch({ width: Number(event.target.value) })} />
+          <input type="number" min={1} step={0.5} value={round1(element.width)} onChange={(event) => patch({ width: Number(event.target.value) })} />
         </label>
       )}
       {element.kind === "door" && (
         <label className="check">
-          <input type="checkbox" checked={element.double} disabled={locked} onChange={(event) => patch({ double: event.target.checked })} />
+          <input type="checkbox" checked={element.double} onChange={(event) => patch({ double: event.target.checked })} />
           Double door
         </label>
       )}
@@ -383,14 +517,14 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
         <>
           <label>
             Shape
-            <select disabled={locked} value={element.shape} onChange={(event) => patch({ shape: event.target.value as "square" | "round" })}>
+            <select value={element.shape} onChange={(event) => patch({ shape: event.target.value as "square" | "round" })}>
               <option value="square">Square</option>
               <option value="round">Round</option>
             </select>
           </label>
           <label>
             Size (ft)
-            <input type="number" min={0.4} step={0.1} disabled={locked} value={round1(element.size)} onChange={(event) => patch({ size: Number(event.target.value) })} />
+            <input type="number" min={0.4} step={0.1} value={round1(element.size)} onChange={(event) => patch({ size: Number(event.target.value) })} />
           </label>
         </>
       )}
@@ -398,19 +532,19 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
         <div className="split">
           <label>
             X1
-            <input type="number" step={0.5} disabled={locked} value={round1(element.x1)} onChange={(event) => patch({ x1: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.x1)} onChange={(event) => patch({ x1: Number(event.target.value) })} />
           </label>
           <label>
             Y1
-            <input type="number" step={0.5} disabled={locked} value={round1(element.y1)} onChange={(event) => patch({ y1: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.y1)} onChange={(event) => patch({ y1: Number(event.target.value) })} />
           </label>
           <label>
             X2
-            <input type="number" step={0.5} disabled={locked} value={round1(element.x2)} onChange={(event) => patch({ x2: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.x2)} onChange={(event) => patch({ x2: Number(event.target.value) })} />
           </label>
           <label>
             Y2
-            <input type="number" step={0.5} disabled={locked} value={round1(element.y2)} onChange={(event) => patch({ y2: Number(event.target.value) })} />
+            <input type="number" step={0.5} value={round1(element.y2)} onChange={(event) => patch({ y2: Number(event.target.value) })} />
           </label>
         </div>
       )}
@@ -422,7 +556,7 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
           </label>
           <label>
             Size (ft)
-            <input type="number" min={0.4} step={0.1} disabled={locked} value={round1(element.fontSize)} onChange={(event) => patch({ fontSize: Number(event.target.value) })} />
+            <input type="number" min={0.4} step={0.1} value={round1(element.fontSize)} onChange={(event) => patch({ fontSize: Number(event.target.value) })} />
           </label>
         </>
       )}
@@ -431,14 +565,12 @@ function ElementFields({ element, locked }: { element: VenueElement; locked: boo
 }
 
 function SizeFields({
-  locked,
   width,
   height,
   round,
   onWidth,
   onHeight,
 }: {
-  locked: boolean;
   width: number;
   height: number;
   round?: boolean;
@@ -449,24 +581,24 @@ function SizeFields({
     <div className="split">
       <label>
         {round ? "Diameter (ft)" : "Width (ft)"}
-        <input type="number" min={1} step={0.5} disabled={locked} value={round1(width)} onChange={(event) => onWidth(Number(event.target.value))} />
+        <input type="number" min={1} step={0.5} value={round1(width)} onChange={(event) => onWidth(Number(event.target.value))} />
       </label>
       {!round && (
         <label>
           Depth (ft)
-          <input type="number" min={1} step={0.5} disabled={locked} value={round1(height)} onChange={(event) => onHeight(Number(event.target.value))} />
+          <input type="number" min={1} step={0.5} value={round1(height)} onChange={(event) => onHeight(Number(event.target.value))} />
         </label>
       )}
     </div>
   );
 }
 
-function BoundaryFields({ locked, vertex }: { locked: boolean; vertex: number | null }) {
+function BoundaryFields({ vertex }: { vertex: number | null }) {
   const doc = useStore((state) => state.doc);
   return (
     <section className="help">
       <p>Drag a corner to reshape the room. Double-click an edge to add a corner.</p>
-      {vertex !== null && doc.boundary.length > 3 && !locked && (
+      {vertex !== null && doc.boundary.length > 3 && (
         <button
           type="button"
           onClick={() => {
@@ -484,7 +616,7 @@ function BoundaryFields({ locked, vertex }: { locked: boolean; vertex: number | 
   );
 }
 
-function UnderlayFields({ locked }: { locked: boolean }) {
+function UnderlayFields() {
   const underlay = useStore((state) => state.doc.underlay);
   if (!underlay) return null;
   return (
@@ -525,7 +657,6 @@ function UnderlayFields({ locked }: { locked: boolean }) {
       </label>
       <button
         type="button"
-        disabled={locked}
         onClick={() => useStore.getState().patchUi({ tool: "calibrate", calibratePoints: [], selection: ["underlay"] })}
       >
         Calibrate scale
@@ -535,12 +666,6 @@ function UnderlayFields({ locked }: { locked: boolean }) {
       </button>
     </section>
   );
-}
-
-function duplicate(ids: string[]) {
-  const result = duplicateItems(useStore.getState().doc, ids);
-  useStore.getState().commit(() => result.doc);
-  useStore.getState().patchUi({ selection: result.ids });
 }
 
 function remove(ids: string[]) {
