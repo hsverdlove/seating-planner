@@ -70,15 +70,32 @@ describe("whole-table guest moves", () => {
     expect(seats.slice(start, start + smithIds.length)).toEqual(smithIds);
   });
 
-  it("swaps the guests and can be undone", () => {
+  it("swaps the guests and the table names, and leaves the numbers in place", () => {
     const { doc, source, target, smiths, cara } = seatedPair();
-    const swapped = swapTableGuests(doc, source.id, target.id);
+    const named = {
+      ...doc,
+      tables: doc.tables.map((table) => {
+        if (table.id === source.id) return { ...table, name: "Family" };
+        if (table.id === target.id) return { ...table, name: "Friends" };
+        return table;
+      }),
+    };
+    const swapped = swapTableGuests(named, source.id, target.id);
     expect(swapped.groups.find((group) => group.id === smiths)?.tableId).toBe(target.id);
     expect(swapped.groups.find((group) => group.id === cara)?.tableId).toBe(source.id);
-    useStore.setState({ doc, past: [], future: [], ui: initialUi() });
+    const swappedSource = swapped.tables.find((table) => table.id === source.id)!;
+    const swappedTarget = swapped.tables.find((table) => table.id === target.id)!;
+    expect(swappedSource.name).toBe("Friends");
+    expect(swappedTarget.name).toBe("Family");
+    expect(swappedSource.number).toBe(source.number);
+    expect(swappedTarget.number).toBe(target.number);
+    expect(swappedSource.maxCapacity).toBe(source.maxCapacity);
+    expect(swappedSource.x).toBe(source.x);
+    useStore.setState({ doc: named, past: [], future: [], ui: initialUi() });
     useStore.getState().commit((current) => swapTableGuests(current, source.id, target.id));
     useStore.getState().undo();
     expect(useStore.getState().doc.groups.find((group) => group.id === smiths)?.tableId).toBe(source.id);
+    expect(useStore.getState().doc.tables.find((table) => table.id === source.id)?.name).toBe("Family");
   });
 
   it("still seats a group past the max and reports the summary", () => {

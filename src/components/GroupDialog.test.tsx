@@ -75,6 +75,18 @@ describe("group dialog", () => {
     expect(localStorage.getItem("seating-planner:show-tags")).toBeNull();
   });
 
+  it("lists merge targets in the same alphabetical order as the guest pane", () => {
+    let doc = createVenueProject("sort");
+    doc = addGuest(doc, { full: "Zoe Adams" });
+    doc = addGuest(doc, { full: "Mia Chen" });
+    doc = addGuest(doc, { full: "Amy Brooks" });
+    useStore.setState({ doc, past: [], future: [], ui: initialUi() });
+    render(<OpenGroup id={doc.groups[0].id} onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Merge..." }));
+    const options = [...screen.getByLabelText("Group to merge into").querySelectorAll("option")].map((option) => option.textContent);
+    expect(options).toEqual(["Choose a group…", "Amy Brooks", "Mia Chen"]);
+  });
+
   it("merges the open group into the chosen group only after OK", () => {
     const doc = seed();
     const onClose = vi.fn();

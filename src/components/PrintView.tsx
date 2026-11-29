@@ -3,6 +3,7 @@ import type { ProjectDocument, TableItem, VenueElement } from "../model/types";
 import { useStore } from "../state/store";
 import { escortList, planFontFt, planNameLines, planViewBox, rosterByTable } from "../lib/print";
 import { tableLabelLayout } from "../lib/tableLabels";
+import { TableName } from "./TableName";
 
 /** Hidden on screen. The browser print dialog (Save as PDF) shows these pages. */
 export function PrintView() {
@@ -75,42 +76,38 @@ function PrintTable({ doc, table, font }: { doc: ProjectDocument; table: TableIt
     .map((id) => doc.people.find((person) => person.id === id)?.full)
     .filter((name): name is string => Boolean(name));
   const guestSize = Math.min(font * 0.62, labels.countSize);
-  const usedBelow = labels.countText ? labels.countY + labels.countSize / 2 : labels.numberSize / 2;
+  const usedBelow = labels.countY + labels.countSize / 2;
   const room = table.height / 2 - 0.35 - usedBelow;
   const guestLines = room > guestSize ? planNameLines(guestNames, Math.max(1, Math.floor(room / (guestSize * 1.15)))) : [];
   return (
-    <g transform={`translate(${table.x} ${table.y})`}>
+    <g transform={`translate(${table.x} ${table.y}) rotate(${table.rotation})`}>
       {table.shape === "round" && <circle r={table.width / 2} fill="white" stroke="#241c18" strokeWidth={0.18} />}
       {table.shape === "oval" && <ellipse rx={table.width / 2} ry={table.height / 2} fill="white" stroke="#241c18" strokeWidth={0.18} />}
       {table.shape === "rect" && (
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.15} fill="white" stroke="#241c18" strokeWidth={0.18} />
       )}
-      {labels.nameText && (
-        <text className="table-name" x={labels.nameX} y={labels.nameY} fontSize={labels.nameSize}>
-          {labels.nameText}
-        </text>
-      )}
-      {labels.numberText && (
-        <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
-          {labels.numberText}
-        </text>
-      )}
-      {labels.countText && (
-        <text className="over-badge" x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
+      <g transform={`rotate(${-table.rotation})`}>
+        <TableName labels={labels} pathId={`print-table-name-${table.id}`} />
+        {labels.numberText && (
+          <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
+            {labels.numberText}
+          </text>
+        )}
+        <text className={labels.countOver ? "table-count over" : "table-count"} x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
           {labels.countText}
         </text>
-      )}
-      {guestLines.map((line, index) => (
-        <text
-          key={`${line}-${index}`}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={guestSize}
-          y={usedBelow + guestSize * 0.7 + index * guestSize * 1.15}
-        >
-          {fitLabel(line, table.width * 0.85, guestSize)}
-        </text>
-      ))}
+        {guestLines.map((line, index) => (
+          <text
+            key={`${line}-${index}`}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={guestSize}
+            y={usedBelow + guestSize * 0.7 + index * guestSize * 1.15}
+          >
+            {fitLabel(line, table.width * 0.85, guestSize)}
+          </text>
+        ))}
+      </g>
     </g>
   );
 }

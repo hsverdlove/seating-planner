@@ -3,6 +3,7 @@ import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
 import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
 import { groupIdForPerson } from "../lib/pack";
 import { tableLabelLayout } from "../lib/tableLabels";
+import { TableName } from "./TableName";
 import { niceScaleFeet } from "../lib/units";
 import { groupDisplayName } from "../model/guests";
 import { hoverTableTitle, seatingSummary } from "../model/seating";
@@ -925,21 +926,15 @@ function TableView({
         <rect x={-table.width / 2} y={-table.height / 2} width={table.width} height={table.height} rx={0.08} className={topClass(over, hot, drop)} />
       )}
       <g className="table-labels" transform={`rotate(${-table.rotation})`} pointerEvents="none">
-        {labels.nameText && (
-          <text className="table-name" x={labels.nameX} y={labels.nameY} fontSize={labels.nameSize}>
-            {labels.nameText}
-          </text>
-        )}
+        <TableName labels={labels} pathId={`table-name-${table.id}`} />
         {labels.numberText && (
           <text className="table-number" x={labels.numberX} y={labels.numberY} fontSize={labels.numberSize}>
             {labels.numberText}
           </text>
         )}
-        {labels.countText && (
-          <text className="over-badge" x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
-            {labels.countText}
-          </text>
-        )}
+        <text className={labels.countOver ? "table-count over" : "table-count"} x={labels.countX} y={labels.countY} fontSize={labels.countSize}>
+          {labels.countText}
+        </text>
       </g>
       {active && (
         <g>

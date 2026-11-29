@@ -11,6 +11,7 @@ import {
   mergeGroups,
   renamePerson,
   setGroupOverride,
+  sortGroups,
   setGroupTags,
   setPersonTags,
   splitPeople,
@@ -55,7 +56,11 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
   const [adding, setAdding] = useState("");
   const [showTags, setShowTags] = useState(tagsShownByDefault);
   const alone = people.length < 2;
-  const others = doc.groups.filter((item) => item.id !== group.id);
+  const others = sortGroups(
+    doc,
+    doc.groups.filter((item) => item.id !== group.id),
+    "name",
+  );
 
   return (
     <Modal className="group-dialog" label="Group" onClose={onClose}>

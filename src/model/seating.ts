@@ -60,12 +60,22 @@ export function moveTableGuests(doc: ProjectDocument, fromId: string, toId: stri
   });
 }
 
-/** Exchange the groups seated at two tables, then re-pack both. */
+/**
+ * Exchange the groups seated at two tables, and the table names that travel with them.
+ * The number, place, shape, and capacities stay on each table. Tables have no notes or tags.
+ */
 export function swapTableGuests(doc: ProjectDocument, a: string, b: string): ProjectDocument {
   if (a === b) return doc;
-  if (!doc.tables.some((table) => table.id === a) || !doc.tables.some((table) => table.id === b)) return doc;
+  const left = doc.tables.find((table) => table.id === a);
+  const right = doc.tables.find((table) => table.id === b);
+  if (!left || !right) return doc;
   return syncSeating({
     ...doc,
+    tables: doc.tables.map((table) => {
+      if (table.id === a) return { ...table, name: right.name };
+      if (table.id === b) return { ...table, name: left.name };
+      return table;
+    }),
     groups: doc.groups.map((group) => {
       if (group.tableId === a) return { ...group, tableId: b };
       if (group.tableId === b) return { ...group, tableId: a };
