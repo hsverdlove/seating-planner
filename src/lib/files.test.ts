@@ -13,5 +13,7 @@ describe("save file names", () => {
     expect(filenameFromPrompt("   ")).toBeNull();
     expect(filenameFromPrompt("wedding")).toBe("wedding.json");
     expect(filenameFromPrompt("Wedding Plan.json")).toBe("Wedding Plan.json");
+    expect(filenameFromPrompt("groups", ".csv")).toBe("groups.csv");
+    expect(filenameFromPrompt("guests.csv", ".csv")).toBe("guests.csv");
   });
 });

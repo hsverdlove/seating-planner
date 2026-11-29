@@ -1,6 +1,7 @@
 import { filenameFromPrompt, suggestedProjectFilename } from "../lib/files";
 import type { ProjectDocument } from "../model/types";
 import { parseProject } from "../model/parse";
+import { markClean } from "../state/dirty";
 
 const DB_NAME = "seating-planner";
 const STORE = "projects";
@@ -72,31 +73,51 @@ type SavePicker = (options: {
   types?: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<{ createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }>;
 
+export interface SaveKind {
+  description: string;
+  mime: string;
+  extension: string;
+}
+
+/** Ask for a filename. Uses the system save dialog when the browser has one. */
+export async function saveTextFile(
+  contents: string,
+  suggestedName: string,
+  kind: SaveKind,
+  askFilename: (suggested: string) => Promise<string | null> = async () => null,
+): Promise<boolean> {
+  const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    try {
+      const handle = await picker({
+        suggestedName,
+        types: [{ description: kind.description, accept: { [kind.mime]: [kind.extension] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(contents);
+      await writable.close();
+      return true;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return false;
+    }
+  }
+  const filename = filenameFromPrompt(await askFilename(suggestedName), kind.extension);
+  if (!filename) return false;
+  downloadNamedFile(filename, contents, kind.mime);
+  return true;
+}
+
 /** Ask for a filename. Uses the system save dialog when the browser has one. */
 export async function saveProjectFile(
   doc: ProjectDocument,
   askFilename: (suggested: string) => Promise<string | null> = async () => null,
 ): Promise<void> {
-  const suggested = suggestedProjectFilename(doc.name);
-  const body = JSON.stringify(doc, null, 2);
-  const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (picker) {
-    try {
-      const handle = await picker({
-        suggestedName: suggested,
-        types: [{ description: "Seating plan", accept: { "application/json": [".json"] } }],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(body);
-      await writable.close();
-      return;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-    }
-  }
-  const filename = filenameFromPrompt(await askFilename(suggested));
-  if (!filename) return;
-  downloadNamedFile(filename, body, "application/json");
+  const saved = await saveTextFile(JSON.stringify(doc, null, 2), suggestedProjectFilename(doc.name), {
+    description: "Seating plan",
+    mime: "application/json",
+    extension: ".json",
+  }, askFilename);
+  if (saved) markClean(doc);
 }
 
 export function readJsonFile(file: File): Promise<unknown> {

@@ -5,5 +5,5 @@ import { useStore } from "./store";
 export function openExistingProject(doc: ProjectDocument) {
   const store = useStore.getState();
   store.replace(doc);
-  store.patchUi({ mode: "assign", tool: "select", placeKind: null, armedGroupId: null });
+  store.patchUi({ mode: "assign", tool: "select", placeKind: null });
 }

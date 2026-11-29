@@ -112,9 +112,7 @@ export function GuestPanel() {
                 role="row"
                 data-group={group.id}
                 draggable={false}
-                className={["guest-row", selected === group.id ? "selected" : "", ui.armedGroupId === group.id ? "armed" : "", dropping ? "drop" : ""]
-                  .filter(Boolean)
-                  .join(" ")}
+                className={["guest-row", selected === group.id ? "selected" : "", dropping ? "drop" : ""].filter(Boolean).join(" ")}
                 onPointerDown={(event) => {
                   if (event.button !== 0) return;
                   const startX = event.clientX;
@@ -145,10 +143,7 @@ export function GuestPanel() {
                     dragged.current = false;
                     return;
                   }
-                  useStore.getState().patchUi({
-                    selectedGroupId: group.id,
-                    armedGroupId: ui.mode === "assign" ? group.id : null,
-                  });
+                  useStore.getState().patchUi({ selectedGroupId: group.id });
                 }}
                 onDoubleClick={() => setEditing(group.id)}
                 onMouseEnter={() => setHover({ id: group.id, names: membersOf(doc, group).map((person) => person.full).join(", ") || "No guests yet" })}
@@ -162,11 +157,6 @@ export function GuestPanel() {
           {visible.length === 0 && <p className="muted empty">No groups match.</p>}
         </div>
         {hover && <p className="hover-names">{hover.names}</p>}
-        {selected && (
-          <button type="button" className="text-action" title="Assign the selected group to a table" onClick={() => useStore.getState().patchUi({ assignPrompt: true })}>
-            Assign to table…
-          </button>
-        )}
       </div>
       {adding && (
         <AddGuest

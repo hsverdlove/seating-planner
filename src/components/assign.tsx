@@ -7,7 +7,36 @@ import type { SeatDrag } from "../state/store";
 import { useStore } from "../state/store";
 import { Modal } from "./Modal";
 
+/** Extra sample points so a finger can land near a chair or table. Desktop stays exact. */
+export function samplePoints(x: number, y: number, slop: number): [number, number][] {
+  if (slop <= 0) return [[x, y]];
+  return [
+    [x, y],
+    [x - slop, y],
+    [x + slop, y],
+    [x, y - slop],
+    [x, y + slop],
+    [x - slop, y - slop],
+    [x + slop, y - slop],
+    [x - slop, y + slop],
+    [x + slop, y + slop],
+  ];
+}
+
+function fingerSlop(): number {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return 0;
+  return window.matchMedia("(max-width: 960px)").matches ? 28 : 0;
+}
+
 export function hitSeatTarget(x: number, y: number, drag: SeatDrag): { id: string | null; kind: "group" | "table" | null } {
+  for (const [px, py] of samplePoints(x, y, fingerSlop())) {
+    const hit = hitAt(px, py, drag);
+    if (hit.id) return hit;
+  }
+  return { id: null, kind: null };
+}
+
+function hitAt(x: number, y: number, drag: SeatDrag): { id: string | null; kind: "group" | "table" | null } {
   const stack = document.elementsFromPoint(x, y);
   for (const node of stack) {
     if (!(node instanceof Element) || node.closest(".drag-ghost")) continue;
@@ -32,7 +61,7 @@ export async function resolveSeatDrop(drag: SeatDrag, hit: { id: string | null; 
   const state = useStore.getState();
   if (drag.kind === "group" && hit.kind === "table") {
     state.commit((doc) => assignGroupTable(doc, drag.id, hit.id));
-    state.patchUi({ selectedGroupId: drag.id, armedGroupId: null });
+    state.patchUi({ selectedGroupId: drag.id });
     return;
   }
   if (drag.kind === "group" && hit.kind === "group") {
@@ -45,7 +74,7 @@ export async function resolveSeatDrop(drag: SeatDrag, hit: { id: string | null; 
     const ok = await askConfirm(`Merge ${draggedName} into ${targetName}?`, { title: "Merge groups", confirmLabel: "Merge" });
     if (!ok) return;
     useStore.getState().commit((current) => mergeGroups(current, [hit.id!, drag.id]));
-    useStore.getState().patchUi({ selectedGroupId: hit.id, armedGroupId: null });
+    useStore.getState().patchUi({ selectedGroupId: hit.id });
     return;
   }
   if (drag.kind === "seated-group" && hit.kind === "table" && hit.id !== drag.sourceTableId) {
@@ -70,7 +99,7 @@ export async function moveSeatedGroup(groupId: string, toId: string) {
     if (choice !== "merge") return;
   }
   useStore.getState().commit((current) => assignGroupTable(current, groupId, toId));
-  useStore.getState().patchUi({ selectedGroupId: groupId, armedGroupId: null });
+  useStore.getState().patchUi({ selectedGroupId: groupId });
 }
 
 /** Move guests, or ask when the target is already occupied. */
@@ -159,57 +188,9 @@ function dragLines(doc: ProjectDocument, drag: SeatDrag): string[] {
 export function AssignDialogs() {
   const ui = useStore((state) => state.ui);
   const doc = useStore((state) => state.doc);
-  const group = doc.groups.find((item) => item.id === ui.selectedGroupId) ?? null;
   const table = doc.tables.find((item) => item.id === ui.selection[0] && ui.selection.length === 1) ?? null;
 
-  return (
-    <>
-      {ui.assignPrompt && group && <AssignToTable groupId={group.id} onClose={() => useStore.getState().patchUi({ assignPrompt: false })} />}
-      {ui.movePrompt && table && <MoveGuests tableId={table.id} onClose={() => useStore.getState().patchUi({ movePrompt: false })} />}
-    </>
-  );
-}
-
-function AssignToTable({ groupId, onClose }: { groupId: string; onClose: () => void }) {
-  const doc = useStore((state) => state.doc);
-  const group = doc.groups.find((item) => item.id === groupId);
-  const [tableId, setTableId] = useState(group?.tableId ?? "");
-  if (!group) return null;
-  const name = groupDisplayName(doc, group) || "this group";
-  const tables = doc.tables.filter((table) => table.number !== null).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-  return (
-    <Modal label="Assign to table" onClose={onClose}>
-      <form
-        className="dialog-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          useStore.getState().commit((current) => assignGroupTable(current, groupId, tableId || null));
-          onClose();
-        }}
-      >
-        <h2>Assign to table</h2>
-        <label>
-          Assign {name} to:
-          <select aria-label="Table to assign" value={tableId} onChange={(event) => setTableId(event.target.value)}>
-            <option value="">Unassigned</option>
-            {tables.map((table) => (
-              <option key={table.id} value={table.id}>
-                {tableLabel(table)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="dialog-actions">
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="primary">
-            OK
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
+  return <>{ui.movePrompt && table && <MoveGuests tableId={table.id} onClose={() => useStore.getState().patchUi({ movePrompt: false })} />}</>;
 }
 
 function MoveGuests({ tableId, onClose }: { tableId: string; onClose: () => void }) {

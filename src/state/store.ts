@@ -3,6 +3,7 @@ import type { Vec } from "../model/types";
 import type { ProjectDocument } from "../model/types";
 import type { PlaceKind } from "../model/ops";
 import { createVenueProject } from "../model/template";
+import { markClean } from "./dirty";
 
 const HISTORY_LIMIT = 100;
 
@@ -44,10 +45,7 @@ export interface UiState {
   multiSelect: boolean;
   calibratePoints: Vec[];
   selectedGroupId: string | null;
-  /** Group waiting for a table tap in Assign mode. */
-  armedGroupId: string | null;
   seatDrag: SeatDrag | null;
-  assignPrompt: boolean;
   movePrompt: boolean;
 }
 
@@ -70,9 +68,7 @@ export function initialUi(): UiState {
     multiSelect: false,
     calibratePoints: [],
     selectedGroupId: null,
-    armedGroupId: null,
     seatDrag: null,
-    assignPrompt: false,
     movePrompt: false,
   };
 }
@@ -117,19 +113,23 @@ export const useStore = create<Store>((set) => ({
       if (next === state.doc) return state;
       return { doc: stamp(next) };
     }),
-  replace: (doc) =>
+  replace: (doc) => {
+    markClean(doc);
     set((state) => ({
       past: [],
       doc,
       future: [],
       ui: { ...initialUi(), viewport: state.ui.viewport },
-    })),
-  applyRemote: (doc) =>
+    }));
+  },
+  applyRemote: (doc) => {
+    markClean(doc);
     set(() => ({
       past: [],
       doc,
       future: [],
-    })),
+    }));
+  },
   undo: () =>
     set((state) => {
       const previous = state.past[state.past.length - 1];
@@ -152,3 +152,5 @@ export const useStore = create<Store>((set) => ({
     }),
   patchUi: (patch) => set((state) => ({ ui: { ...state.ui, ...patch } })),
 }));
+
+markClean(useStore.getState().doc);

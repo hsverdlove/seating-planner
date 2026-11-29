@@ -37,7 +37,8 @@ import { loadCloudProject, listCloudProjects, uploadProject } from "../firebase/
 import { isFirebaseConfigured } from "../firebase/config";
 import { markCloudLinked } from "../firebase/links";
 import { patchCloudSession, useCloudSession } from "../firebase/session";
-import { downloadNamedFile, listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile } from "../persistence/db";
+import { listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile, saveTextFile } from "../persistence/db";
+import { isDirty } from "../state/dirty";
 import { openExistingProject } from "../state/open";
 import { useStore } from "../state/store";
 import { AccountButton, SyncStatus } from "./AccountButton";
@@ -94,21 +95,24 @@ export function Toolbar() {
 
   return (
     <header className="toolbar">
-      <Menu label="Menu" icon={<MenuIcon size={18} />}>
+      <Menu label="Menu" icon={<MenuIcon size={18} />} openEvent="seating-open-menu">
         <div className="menu-name">
           <ProjectName name={doc.name} />
         </div>
         <p className="menu-label">Project</p>
-        <button type="button" onClick={() => confirmNew("Start a new blank room? This plan stays in Recent projects.", () => useStore.getState().replace(createBlankProject()))}>
+        <button type="button" onClick={() => confirmNew("Start a new blank room?", () => useStore.getState().replace(createBlankProject()))}>
           New project
         </button>
-        <button type="button" onClick={() => confirmNew("Open the venue template? This plan stays in Recent projects.", () => useStore.getState().replace(createVenueProject()))}>
+        <button type="button" onClick={() => confirmNew("Open the venue template?", () => useStore.getState().replace(createVenueProject()))}>
           New from template
+        </button>
+        <button type="button" onClick={() => setTraceOpen(true)}>
+          Trace over an image…
         </button>
         <button type="button" onClick={() => void saveProjectFile(useStore.getState().doc, (suggested) => askPrompt("Save project as", suggested, "Save project"))}>
           Save project
         </button>
-        <button type="button" onClick={() => fileRef.current?.click()}>
+        <button type="button" onClick={() => void confirmReplace("Load another plan? Unsaved changes stay in Recent projects.", () => fileRef.current?.click())}>
           Load project
         </button>
         <button type="button" onClick={() => setProjectsOpen(true)}>
@@ -141,24 +145,21 @@ export function Toolbar() {
         <button type="button" onClick={() => csvRef.current?.click()}>
           Import guests
         </button>
-        <button
-          type="button"
-          onClick={() => downloadNamedFile("groups.csv", exportGroupsCsv(useStore.getState().doc), "text/csv")}
-        >
+        <button type="button" onClick={() => void exportCsv("groups.csv", "Export groups", "Guest groups", exportGroupsCsv)}>
           Export groups
         </button>
-        <button
-          type="button"
-          onClick={() => downloadNamedFile("guests.csv", exportGuestsCsv(useStore.getState().doc), "text/csv")}
-        >
+        <button type="button" onClick={() => void exportCsv("guests.csv", "Export guest list", "Guest list", exportGuestsCsv)}>
           Export guest list
         </button>
         <p className="menu-label">Plan</p>
         <button type="button" onClick={() => setSettingsOpen(true)}>
           Settings
         </button>
-        <button type="button" onClick={() => setTraceOpen(true)}>
-          Trace over an image…
+        <button type="button" onClick={() => window.print()}>
+          Print…
+        </button>
+        <button type="button" onClick={() => void clearProject()}>
+          Clear project
         </button>
       </Menu>
       <AccountButton />
@@ -168,19 +169,20 @@ export function Toolbar() {
         <IconButton
           label="Select"
           className={ui.mode === "layout" && ui.tool === "select" ? "active" : ""}
-          onClick={() => useStore.getState().patchUi({ tool: "select", mode: "layout", placeKind: null, armedGroupId: null })}
+          onClick={() => useStore.getState().patchUi({ tool: "select", mode: "layout", placeKind: null })}
         >
           <MousePointer2 size={18} />
         </IconButton>
         <IconButton
           label="Pan"
           className={ui.mode === "layout" && ui.tool === "pan" ? "active" : ""}
-          onClick={() => useStore.getState().patchUi({ tool: "pan", mode: "layout", placeKind: null, armedGroupId: null })}
+          onClick={() => useStore.getState().patchUi({ tool: "pan", mode: "layout", placeKind: null })}
         >
           <Hand size={18} />
         </IconButton>
         <IconButton
           label="Assign seats"
+          title="Assign seats. Drag a chair to move that group, or a table to move its guests."
           className={ui.mode === "assign" ? "active" : ""}
           onClick={() => useStore.getState().patchUi({ mode: "assign", tool: "select", placeKind: null })}
         >
@@ -194,7 +196,6 @@ export function Toolbar() {
               mode: "number",
               tool: "select",
               placeKind: null,
-              armedGroupId: null,
               numberNext: ui.numberStartAtZero ? 0 : Math.max(1, ui.numberNext || 1),
             })
           }
@@ -373,9 +374,39 @@ function ProjectName({ name }: { name: string }) {
 }
 
 function confirmNew(message: string, run: () => void) {
-  void askConfirm(message, { title: "New project", confirmLabel: "Continue" }).then((ok) => {
+  const extra = isDirty(useStore.getState().doc) ? " Unsaved changes will be left behind." : "";
+  void askConfirm(`${message}${extra} This plan stays in Recent projects.`, { title: "New project", confirmLabel: "Continue" }).then((ok) => {
     if (ok) run();
   });
+}
+
+function confirmReplace(message: string, run: () => void) {
+  if (!isDirty(useStore.getState().doc)) {
+    run();
+    return;
+  }
+  void askConfirm(message, { title: "Unsaved changes", confirmLabel: "Continue" }).then((ok) => {
+    if (ok) run();
+  });
+}
+
+function exportCsv(filename: string, title: string, description: string, build: (doc: ReturnType<typeof useStore.getState>["doc"]) => string) {
+  const doc = useStore.getState().doc;
+  return saveTextFile(build(doc), filename, { description, mime: "text/csv", extension: ".csv" }, (suggested) =>
+    askPrompt("Save file as", suggested, title),
+  );
+}
+
+async function clearProject() {
+  const dirty = isDirty(useStore.getState().doc);
+  const ok = await askConfirm(
+    dirty
+      ? "Clear this plan? Unsaved changes will be discarded. A copy stays in Recent projects."
+      : "Clear this plan? The room and guests are wiped. A copy stays in Recent projects.",
+    { title: "Clear project", confirmLabel: "Clear", danger: true },
+  );
+  if (!ok) return;
+  useStore.getState().replace(createBlankProject());
 }
 
 function duplicateSelection() {
@@ -511,18 +542,22 @@ function Projects({ onClose }: { onClose: () => void }) {
     }
   }, [cloud.user]);
   const openLocal = (id: string) => {
-    void loadProject(id).then((loaded) => {
-      if (loaded) openExistingProject(loaded);
-      onClose();
+    confirmReplace("Open this project? Unsaved changes stay in Recent projects.", () => {
+      void loadProject(id).then((loaded) => {
+        if (loaded) openExistingProject(loaded);
+        onClose();
+      });
     });
   };
   const openCloud = (id: string) => {
-    void loadCloudProject(id).then((loaded) => {
-      if (!loaded) return;
-      markCloudLinked(loaded.id);
-      patchCloudSession({ linkedId: loaded.id });
-      openExistingProject(loaded);
-      onClose();
+    confirmReplace("Open this project? Unsaved changes stay in Recent projects.", () => {
+      void loadCloudProject(id).then((loaded) => {
+        if (!loaded) return;
+        markCloudLinked(loaded.id);
+        patchCloudSession({ linkedId: loaded.id });
+        openExistingProject(loaded);
+        onClose();
+      });
     });
   };
   return (

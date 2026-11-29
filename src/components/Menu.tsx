@@ -9,6 +9,7 @@ export function Menu({
   disabled,
   persist,
   className,
+  openEvent,
   children,
 }: {
   label: string;
@@ -17,6 +18,8 @@ export function Menu({
   /** Keep the menu open when an item inside it is clicked. */
   persist?: boolean;
   className?: string;
+  /** Window event that opens this menu. Used by the phone More tab. */
+  openEvent?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -27,6 +30,13 @@ export function Menu({
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
+
+  useEffect(() => {
+    if (!openEvent) return;
+    const open = () => setOpen(true);
+    window.addEventListener(openEvent, open);
+    return () => window.removeEventListener(openEvent, open);
+  }, [openEvent]);
 
   useTopLayer(() => setOpen(false), open);
 

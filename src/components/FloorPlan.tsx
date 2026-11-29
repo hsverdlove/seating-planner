@@ -3,7 +3,7 @@ import { CHAIR_DEPTH, CHAIR_WIDTH, type ChairPlacement } from "../lib/chairs";
 import { aabbOf, alignmentAdjust, insertOnNearestEdge, snapAngle, snapValue, type Guide } from "../lib/geometry";
 import { groupIdForPerson } from "../lib/pack";
 import { niceScaleFeet } from "../lib/units";
-import { assignGroupTable, groupDisplayName } from "../model/guests";
+import { groupDisplayName } from "../model/guests";
 import { seatingSummary } from "../model/seating";
 import { clientToWorld, fitView, zoomAt } from "../lib/view";
 import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
@@ -451,15 +451,7 @@ export function FloorPlan() {
     const snap = previewRef.current;
     setPreview(null);
     if (current.kind === "seat") {
-      if (!current.moved) {
-        const armed = useStore.getState().ui.armedGroupId;
-        const tableId = current.ids[0];
-        if (armed) {
-          useStore.getState().commit((currentDoc) => assignGroupTable(currentDoc, armed, tableId));
-          useStore.getState().patchUi({ armedGroupId: null });
-        }
-        if (svg) updateTip(event, svg);
-      }
+      if (!current.moved && svg) updateTip(event, svg);
       return;
     }
     if (svg && !current.moved) updateTip(event, svg);
@@ -647,8 +639,8 @@ export function FloorPlan() {
       <SummaryBar />
       {ui.mode === "assign" && (
         <div className="mode-banner">
-          <span>Drag a group onto a table, or tap a group then a table. Drag a table to move its guests.</span>
-          <button type="button" className="banner-exit" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select", armedGroupId: null })}>
+          <span>Drag a chair to move that group. Drag a table to move its guests.</span>
+          <button type="button" className="banner-exit" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select" })}>
             Done
           </button>
         </div>
@@ -674,6 +666,7 @@ export function FloorPlan() {
           </label>
         </div>
       )}
+      <ModeChip />
       {tip && <PlanTip tip={tip} doc={visualDoc} />}
       {ui.tool === "place" && <div className="mode-banner">Click the plan to place it. Esc cancels.</div>}
       {ui.tool === "wall" && <div className="mode-banner">Click the start of the wall, then the end.</div>}
@@ -682,6 +675,37 @@ export function FloorPlan() {
           {ui.calibratePoints.length === 0 ? "Click the first point of a known distance." : "Click the second point."}
         </div>
       )}
+    </div>
+  );
+}
+
+function ModeChip() {
+  const ui = useStore((state) => state.ui);
+  const exit = () => useStore.getState().patchUi({ mode: "layout", tool: "select", placeKind: null, wallStart: null, calibratePoints: [] });
+  if (ui.mode === "layout" && ui.tool !== "place" && ui.tool !== "wall" && ui.tool !== "calibrate") return null;
+  const label =
+    ui.mode === "assign" ? "Assign" : ui.mode === "number" ? `Number ${ui.numberNext}` : ui.tool === "wall" ? "Wall" : ui.tool === "calibrate" ? "Scale" : "Place";
+  return (
+    <div className="mode-chip">
+      <span>{label}</span>
+      {ui.mode === "number" && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={ui.numberStartAtZero}
+            onChange={(event) =>
+              useStore.getState().patchUi({
+                numberStartAtZero: event.target.checked,
+                numberNext: event.target.checked ? 0 : 1,
+              })
+            }
+          />
+          Start at 0
+        </label>
+      )}
+      <button type="button" onClick={exit}>
+        Done
+      </button>
     </div>
   );
 }
@@ -751,6 +775,7 @@ function TableView({
       ) : (
         <rect x={-box.width / 2 - 1.2} y={-box.height / 2 - 1.2} width={box.width + 2.4} height={box.height + 2.4} fill="transparent" />
       )}
+      <circle className="table-target" r={box.width / 2 + 3.2} fill="transparent" />
       {chairs.map((chair) => {
         const personId = table.guestIds[chair.index];
         const groupId = personId ? groupIdForPerson(doc, personId) : null;
@@ -817,6 +842,7 @@ function ChairGlyph({ tableId, chair, groupId, hot }: { tableId: string; chair: 
       className={["chair", chair.occupied ? "occupied" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
       transform={`translate(${chair.x} ${chair.y}) rotate(${chair.rotation + 90})`}
     >
+      <circle className="chair-target" r={Math.max(w, d) * 1.15} fill="transparent" />
       <rect x={-w / 2} y={-d * 0.15} width={w} height={d * 0.62} rx={0.18} />
       <path d={`M ${-w / 2} ${-d * 0.05} Q 0 ${-d * 0.62} ${w / 2} ${-d * 0.05}`} />
     </g>

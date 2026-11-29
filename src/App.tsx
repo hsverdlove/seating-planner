@@ -4,6 +4,8 @@ import { CloudSync } from "./components/CloudSync";
 import { DialogHost } from "./components/dialogs";
 import { FloorPlan } from "./components/FloorPlan";
 import { GuestPanel } from "./components/GuestPanel";
+import { MobileBar } from "./components/MobileBar";
+import { PrintView } from "./components/PrintView";
 import { Properties } from "./components/Properties";
 import { Toolbar } from "./components/Toolbar";
 import { deleteItems, duplicateItems, moveVertex, translateItems } from "./model/ops";
@@ -83,11 +85,6 @@ export function App() {
         return;
       }
       if (document.querySelector(".modal-back")) return;
-      if (key === "a" && state.ui.selectedGroupId) {
-        event.preventDefault();
-        state.patchUi({ assignPrompt: true });
-        return;
-      }
       const onlyTable = state.ui.selection.length === 1 ? state.doc.tables.find((table) => table.id === state.ui.selection[0]) : undefined;
       if (key === "m" && onlyTable && onlyTable.guestIds.length > 0) {
         event.preventDefault();
@@ -98,7 +95,7 @@ export function App() {
         if (state.ui.tool !== "select" || state.ui.wallStart || state.ui.calibratePoints.length > 0) {
           state.patchUi({ tool: "select", placeKind: null, wallStart: null, calibratePoints: [] });
         } else {
-          state.patchUi({ selection: [], selectedVertex: null, armedGroupId: null });
+          state.patchUi({ selection: [], selectedVertex: null });
         }
         return;
       }
@@ -145,6 +142,8 @@ export function App() {
         <FloorPlan />
         <Properties />
       </div>
+      <MobileBar />
+      <PrintView />
       <CloudSync />
       <SeatAssign />
       <AssignDialogs />
