@@ -37,6 +37,17 @@ interface Gesture {
   seatTarget?: string | null;
 }
 
+type PressHit = { key: string; objectId: string | null; chairIndex: number | null };
+
+/** Identity of the element under the cursor at pointerdown, before capture retargets the event. */
+function describePress(target: Element): PressHit {
+  const chair = target.closest("[data-chair]");
+  const host = chair ?? target.closest("[data-id]");
+  const objectId = host?.getAttribute("data-id") ?? null;
+  const chairIndex = chair ? Number(chair.getAttribute("data-chair")) : null;
+  return { key: `${objectId ?? ""}:${chairIndex ?? ""}`, objectId, chairIndex };
+}
+
 export function FloorPlan() {
   const svgRef = useRef<SVGSVGElement>(null);
   const doc = useStore((state) => state.doc);
@@ -46,6 +57,10 @@ export function FloorPlan() {
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; zoom: number; panX: number; panY: number; midX: number; midY: number } | null>(null);
+  /** Target from pointerdown. Pointer capture retargets later events to the svg, so dblclick cannot see the chair. */
+  const pressHit = useRef<PressHit | null>(null);
+  const lastClick = useRef<(PressHit & { at: number; x: number; y: number }) | null>(null);
+  const handledDoubleAt = useRef(0);
   const space = useRef(false);
   const fitted = useRef<string | null>(null);
   const [hover, setHover] = useState<Vec | null>(null);
@@ -131,6 +146,7 @@ export function FloorPlan() {
     const state = useStore.getState();
     const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
     const target = event.target as Element;
+    pressHit.current = event.button === 0 ? describePress(target) : null;
     const handle = target.closest("[data-handle]")?.getAttribute("data-handle");
     const vertexAttr = target.closest("[data-vertex]")?.getAttribute("data-vertex");
     const id = target.closest("[data-id]")?.getAttribute("data-id");
@@ -446,17 +462,23 @@ export function FloorPlan() {
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     const current = gesture.current;
-    if (!current || current.pointerId !== event.pointerId) return;
+    if (!current || current.pointerId !== event.pointerId) {
+      pressHit.current = null;
+      return;
+    }
+    const moved = current.moved;
     gesture.current = null;
     const snap = previewRef.current;
     setPreview(null);
     if (current.kind === "seat") {
-      if (!current.moved && svg) updateTip(event, svg);
+      if (!moved && svg) updateTip(event, svg);
+      noteClick(event, moved);
       return;
     }
-    if (svg && !current.moved) updateTip(event, svg);
+    if (svg && !moved) updateTip(event, svg);
     else setTip(null);
-    if (!current.moved || !snap) return;
+    noteClick(event, moved);
+    if (!moved || !snap) return;
     const store = useStore.getState();
     if (snap.kind === "move") store.commit((currentDoc) => translateItems(currentDoc, snap.ids, snap.dx, snap.dy));
     if (snap.kind === "underlay") store.commit((currentDoc) => translateItems(currentDoc, ["underlay"], snap.dx, snap.dy));
@@ -494,10 +516,66 @@ export function FloorPlan() {
     if (event.pointerType !== "touch") setTip(null);
   }
 
+  function noteClick(event: React.PointerEvent<SVGSVGElement>, moved: boolean) {
+    const hit = pressHit.current;
+    pressHit.current = null;
+    const state = useStore.getState();
+    const opens = state.ui.mode === "assign" || (state.ui.mode === "layout" && state.ui.tool === "select");
+    if (!hit || moved || event.button !== 0 || !opens) {
+      lastClick.current = null;
+      return;
+    }
+    const now = performance.now();
+    const prev = lastClick.current;
+    const repeat =
+      prev !== null &&
+      prev.key === hit.key &&
+      now - prev.at <= 350 &&
+      Math.hypot(event.clientX - prev.x, event.clientY - prev.y) <= 5;
+    if (!repeat) {
+      lastClick.current = { ...hit, at: now, x: event.clientX, y: event.clientY };
+      return;
+    }
+    lastClick.current = null;
+    handledDoubleAt.current = now;
+    applyDoubleClick(hit, event.clientX, event.clientY);
+  }
+
+  function applyDoubleClick(hit: PressHit, clientX: number, clientY: number) {
+    const svg = svgRef.current;
+    const state = useStore.getState();
+    if (hit.chairIndex !== null && hit.objectId) {
+      const table = state.doc.tables.find((item) => item.id === hit.objectId);
+      const personId = table?.guestIds[hit.chairIndex];
+      const groupId = personId ? groupIdForPerson(state.doc, personId) : null;
+      if (groupId) state.patchUi({ editingGroupId: groupId });
+      return;
+    }
+    if (hit.objectId === "boundary") {
+      if (!svg || state.ui.mode !== "layout" || state.ui.tool !== "select" || state.doc.settings.layoutLocked) return;
+      const point = clientToWorld(svg, clientX, clientY, state.ui.viewport);
+      state.commit((current) => {
+        const next = insertOnNearestEdge(current.boundary, point, 1.5);
+        return next ? { ...current, boundary: next } : current;
+      });
+      return;
+    }
+    if (hit.objectId) {
+      state.patchUi({
+        propertiesCollapsed: false,
+        sheetOpen: true,
+        selection: state.ui.selection.includes(hit.objectId) ? state.ui.selection : [hit.objectId],
+      });
+    }
+  }
+
   function onDoubleClick(event: React.MouseEvent<SVGSVGElement>) {
+    if (performance.now() - handledDoubleAt.current < 400) return;
     const svg = svgRef.current;
     const state = useStore.getState();
     if (!svg) return;
+    const opens = state.ui.mode === "assign" || (state.ui.mode === "layout" && state.ui.tool === "select");
+    if (!opens) return;
     const target = event.target as Element;
     const chair = target.closest("[data-chair]");
     if (chair) {
