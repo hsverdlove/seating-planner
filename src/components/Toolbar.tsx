@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode 
 import {
   Armchair,
   Circle,
+  Ellipsis,
   Columns3,
   Copy,
   DoorOpen,
@@ -83,6 +84,9 @@ export function Toolbar() {
   return (
     <header className="toolbar">
       <Menu label="Menu" icon={<MenuIcon size={18} />}>
+        <div className="menu-name">
+          <ProjectName name={doc.name} />
+        </div>
         <p className="menu-label">Project</p>
         <button type="button" onClick={() => confirmNew("Start a new blank room? This plan stays in Recent projects.", () => useStore.getState().replace(createBlankProject()))}>
           New project
@@ -130,29 +134,22 @@ export function Toolbar() {
       <div className="tool-group" role="group" aria-label="Tools">
         <IconButton
           label="Select"
-          className={ui.tool === "select" && ui.mode === "layout" ? "active" : ""}
-          onClick={() => useStore.getState().patchUi({ tool: "select", mode: "layout", placeKind: null })}
+          className={ui.mode === "layout" && ui.tool === "select" ? "active" : ""}
+          onClick={() => useStore.getState().patchUi({ tool: "select", mode: "layout", placeKind: null, armedGroupId: null })}
         >
           <MousePointer2 size={18} />
         </IconButton>
         <IconButton
           label="Pan"
-          className={ui.tool === "pan" ? "active" : ""}
-          onClick={() => useStore.getState().patchUi({ tool: ui.tool === "pan" ? "select" : "pan" })}
+          className={ui.mode === "layout" && ui.tool === "pan" ? "active" : ""}
+          onClick={() => useStore.getState().patchUi({ tool: "pan", mode: "layout", placeKind: null, armedGroupId: null })}
         >
           <Hand size={18} />
         </IconButton>
         <IconButton
           label="Assign seats"
           className={ui.mode === "assign" ? "active" : ""}
-          onClick={() =>
-            useStore.getState().patchUi({
-              mode: ui.mode === "assign" ? "layout" : "assign",
-              tool: "select",
-              placeKind: null,
-              armedGroupId: null,
-            })
-          }
+          onClick={() => useStore.getState().patchUi({ mode: "assign", tool: "select", placeKind: null })}
         >
           <Armchair size={18} />
         </IconButton>
@@ -161,8 +158,10 @@ export function Toolbar() {
           className={ui.mode === "number" ? "active" : ""}
           onClick={() =>
             useStore.getState().patchUi({
-              mode: ui.mode === "number" ? "layout" : "number",
+              mode: "number",
               tool: "select",
+              placeKind: null,
+              armedGroupId: null,
               numberNext: ui.numberStartAtZero ? 0 : Math.max(1, ui.numberNext || 1),
             })
           }
@@ -191,14 +190,14 @@ export function Toolbar() {
             Quick-add tables…
           </button>
         </Menu>
-        <IconButton label="Duplicate" disabled={selection.length === 0} onClick={() => duplicateSelection()}>
+        <IconButton className="wide-only" label="Duplicate" disabled={selection.length === 0} onClick={() => duplicateSelection()}>
           <Copy size={18} />
         </IconButton>
-        <IconButton label="Delete" disabled={selection.length === 0} onClick={() => removeSelection()}>
+        <IconButton className="wide-only" label="Delete" disabled={selection.length === 0} onClick={() => removeSelection()}>
           <Trash2 size={18} />
         </IconButton>
       </div>
-      <div className="tool-group" role="group" aria-label="History">
+      <div className="tool-group wide-only" role="group" aria-label="History">
         <IconButton label="Undo" disabled={past === 0} onClick={() => useStore.getState().undo()}>
           <Undo2 size={18} />
         </IconButton>
@@ -206,7 +205,7 @@ export function Toolbar() {
           <Redo2 size={18} />
         </IconButton>
       </div>
-      <div className="tool-group" role="group" aria-label="Zoom">
+      <div className="tool-group wide-only" role="group" aria-label="Zoom">
         <IconButton label="Zoom out" onClick={() => zoom(1 / 1.15)}>
           <ZoomOut size={18} />
         </IconButton>
@@ -217,6 +216,32 @@ export function Toolbar() {
           <ZoomIn size={18} />
         </IconButton>
       </div>
+      <Menu label="More" icon={<Ellipsis size={18} />} className="narrow-only">
+        <button type="button" disabled={selection.length === 0} onClick={() => duplicateSelection()}>
+          Duplicate
+        </button>
+        <button type="button" disabled={selection.length === 0} onClick={() => removeSelection()}>
+          Delete
+        </button>
+        <button type="button" disabled={past === 0} onClick={() => useStore.getState().undo()}>
+          Undo
+        </button>
+        <button type="button" disabled={future === 0} onClick={() => useStore.getState().redo()}>
+          Redo
+        </button>
+        <button type="button" onClick={() => zoom(1 / 1.15)}>
+          Zoom out
+        </button>
+        <button type="button" onClick={fit}>
+          Fit plan
+        </button>
+        <button type="button" onClick={() => zoom(1.15)}>
+          Zoom in
+        </button>
+        <button type="button" onClick={() => useStore.getState().patchUi({ multiSelect: !ui.multiSelect })}>
+          {ui.multiSelect ? "Stop selecting multiple" : "Select multiple"}
+        </button>
+      </Menu>
       <IconButton
         label={ui.multiSelect ? "Selecting multiple" : "Select multiple"}
         className={`multi-toggle${ui.multiSelect ? " active" : ""}`}

@@ -32,6 +32,8 @@ interface Gesture {
   marqueeOrigin?: Vec;
   vertex?: number;
   rotate?: { id: string; cx: number; cy: number; startAngle: number; startRotation: number };
+  /** null grabs the table body. A string grabs that group. "" is an empty chair. */
+  seatTarget?: string | null;
 }
 
 export function FloorPlan() {
@@ -229,6 +231,7 @@ export function FloorPlan() {
     if (id && id !== "boundary") {
       const isTable = state.doc.tables.some((table) => table.id === id);
       if (state.ui.mode === "assign" && isTable && event.button === 0 && !panning && state.ui.tool !== "pan") {
+        const chair = target.closest("[data-chair]");
         state.patchUi({ selection: [id], selectedVertex: null });
         gesture.current = {
           kind: "seat",
@@ -239,6 +242,7 @@ export function FloorPlan() {
           startView: state.ui.viewport,
           ids: [id],
           moved: false,
+          seatTarget: chair ? chair.getAttribute("data-group") ?? "" : null,
         };
         return;
       }
@@ -352,9 +356,20 @@ export function FloorPlan() {
     if (moved) current.moved = true;
     if (!current.moved) return;
     if (current.kind === "seat") {
-      if (!useStore.getState().ui.seatDrag) {
+      if (!useStore.getState().ui.seatDrag && current.seatTarget !== "") {
+        const groupId = current.seatTarget;
         state.patchUi({
-          seatDrag: { kind: "table", id: current.ids[0], x: event.clientX, y: event.clientY, overId: null, overKind: null },
+          seatDrag: groupId
+            ? {
+                kind: "seated-group",
+                id: groupId,
+                sourceTableId: current.ids[0],
+                x: event.clientX,
+                y: event.clientY,
+                overId: null,
+                overKind: null,
+              }
+            : { kind: "table", id: current.ids[0], x: event.clientX, y: event.clientY, overId: null, overKind: null },
         });
       }
       return;
@@ -631,11 +646,19 @@ export function FloorPlan() {
       </div>
       <SummaryBar />
       {ui.mode === "assign" && (
-        <div className="mode-banner">Drag a group onto a table, or tap a group then a table. Drag a table to move its guests.</div>
+        <div className="mode-banner">
+          <span>Drag a group onto a table, or tap a group then a table. Drag a table to move its guests.</span>
+          <button type="button" className="banner-exit" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select", armedGroupId: null })}>
+            Done
+          </button>
+        </div>
       )}
       {ui.mode === "number" && (
         <div className="mode-banner">
           <span>Click tables in order. Next number is {ui.numberNext}.</span>
+          <button type="button" className="banner-exit" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select" })}>
+            Done
+          </button>
           <label className="check">
             <input
               type="checkbox"

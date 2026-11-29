@@ -1,6 +1,14 @@
 import { syncSeating } from "./guests";
 import type { ProjectDocument, TableItem } from "./types";
 
+/** One or two lines for a seat drag. No trailing separator. */
+export function seatDragLines(count: number, tableNumber: number | null, groupName?: string): string[] {
+  const guests = `${count} ${count === 1 ? "guest" : "guests"}`;
+  const table = tableNumber === null ? "unnumbered table" : `table ${tableNumber}`;
+  const line = `${guests} from ${table}`;
+  return groupName ? [line, groupName] : [line];
+}
+
 export function tableLabel(table: TableItem): string {
   if (table.number === null) return table.name || "Unnumbered table";
   return table.name ? `Table ${table.number} · ${table.name}` : `Table ${table.number}`;

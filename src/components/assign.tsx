@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { askChoice, askConfirm } from "./dialogs";
 import { assignGroupTable, groupDisplayName, mergeGroups } from "../model/guests";
-import { moveImpact, moveTableGuests, swapTableGuests, tableLabel } from "../model/seating";
+import type { ProjectDocument } from "../model/types";
+import { guestsAt, moveImpact, moveTableGuests, seatDragLines, swapTableGuests, tableLabel } from "../model/seating";
 import type { SeatDrag } from "../state/store";
 import { useStore } from "../state/store";
 import { Modal } from "./Modal";
@@ -17,7 +18,11 @@ export function hitSeatTarget(x: number, y: number, drag: SeatDrag): { id: strin
     }
     const host = node.closest("[data-id]");
     const id = host?.getAttribute("data-id");
-    if (id && id !== drag.id && useStore.getState().doc.tables.some((table) => table.id === id)) return { id, kind: "table" };
+    const tables = useStore.getState().doc.tables;
+    if (!id || !tables.some((table) => table.id === id)) continue;
+    if (drag.kind === "table" && id === drag.id) continue;
+    if (drag.kind === "seated-group" && id === drag.sourceTableId) continue;
+    if (drag.kind === "group" || drag.kind === "table" || drag.kind === "seated-group") return { id, kind: "table" };
   }
   return { id: null, kind: null };
 }
@@ -43,7 +48,29 @@ export async function resolveSeatDrop(drag: SeatDrag, hit: { id: string | null; 
     useStore.getState().patchUi({ selectedGroupId: hit.id, armedGroupId: null });
     return;
   }
+  if (drag.kind === "seated-group" && hit.kind === "table" && hit.id !== drag.sourceTableId) {
+    await moveSeatedGroup(drag.id, hit.id);
+    return;
+  }
   if (drag.kind === "table" && hit.kind === "table") await decideTableMove(drag.id, hit.id);
+}
+
+/** Move one seated group. Ask before leaving the target over its max. */
+export async function moveSeatedGroup(groupId: string, toId: string) {
+  const doc = useStore.getState().doc;
+  const group = doc.groups.find((item) => item.id === groupId);
+  const target = doc.tables.find((table) => table.id === toId);
+  if (!group || !target || group.tableId === toId) return;
+  const combined = guestsAt(doc, toId) + group.memberIds.length;
+  if (combined > target.maxCapacity) {
+    const choice = await askChoice(`${tableLabel(target)} would have ${combined} guests, over its max of ${target.maxCapacity}.`, {
+      title: "Over capacity",
+      choices: [{ id: "merge", label: "Merge anyway" }],
+    });
+    if (choice !== "merge") return;
+  }
+  useStore.getState().commit((current) => assignGroupTable(current, groupId, toId));
+  useStore.getState().patchUi({ selectedGroupId: groupId, armedGroupId: null });
 }
 
 /** Move guests, or ask when the target is already occupied. */
@@ -107,14 +134,26 @@ export function SeatAssign() {
 
   if (!drag) return null;
   const doc = useStore.getState().doc;
-  const group = drag.kind === "group" ? doc.groups.find((item) => item.id === drag.id) : undefined;
-  const table = drag.kind === "table" ? doc.tables.find((item) => item.id === drag.id) : undefined;
-  const label = group ? groupDisplayName(doc, group) || "Group" : table ? `Guests from ${tableLabel(table)}` : "Guests";
+  const lines = dragLines(doc, drag);
   return (
     <div className="drag-ghost" style={{ left: drag.x, top: drag.y }}>
-      {label}
+      {lines.map((line) => (
+        <span key={line}>{line}</span>
+      ))}
     </div>
   );
+}
+
+function dragLines(doc: ProjectDocument, drag: SeatDrag): string[] {
+  if (drag.kind === "table") {
+    const table = doc.tables.find((item) => item.id === drag.id);
+    return seatDragLines(table ? guestsAt(doc, table.id) : 0, table?.number ?? null);
+  }
+  const group = doc.groups.find((item) => item.id === drag.id);
+  const table = doc.tables.find((item) => item.id === (drag.sourceTableId ?? group?.tableId ?? ""));
+  const name = group ? groupDisplayName(doc, group) || "Group" : "Group";
+  if (drag.kind === "seated-group") return seatDragLines(group?.memberIds.length ?? 0, table?.number ?? null, name);
+  return [name];
 }
 
 export function AssignDialogs() {

@@ -9,8 +9,10 @@ const HISTORY_LIMIT = 100;
 export type Tool = "select" | "pan" | "place" | "wall" | "calibrate";
 
 export interface SeatDrag {
-  kind: "group" | "table";
+  /** group: from the guest list. table: the whole table. seated-group: the group in the grabbed chair. */
+  kind: "group" | "table" | "seated-group";
   id: string;
+  sourceTableId?: string;
   x: number;
   y: number;
   overId: string | null;

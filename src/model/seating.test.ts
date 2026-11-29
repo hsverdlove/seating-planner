@@ -3,7 +3,7 @@ import { packedSeatIds } from "../lib/pack";
 import { setTableCapacity } from "./ops";
 import { addGuest, assignGroupTable } from "./guests";
 import { createVenueProject } from "./template";
-import { moveImpact, moveTableGuests, seatingSummary, swapTableGuests } from "./seating";
+import { moveImpact, moveTableGuests, seatDragLines, seatingSummary, swapTableGuests } from "./seating";
 import { initialUi, useStore } from "../state/store";
 
 function seatedPair() {
@@ -19,6 +19,28 @@ function seatedPair() {
   doc = assignGroupTable(doc, cara, target.id);
   return { doc, source, target, smiths, cara };
 }
+
+describe("chair and table drags", () => {
+  it("labels a table drag with the guest count and a chair drag with the group", () => {
+    expect(seatDragLines(1, 5)).toEqual(["1 guest from table 5"]);
+    expect(seatDragLines(3, 8)).toEqual(["3 guests from table 8"]);
+    expect(seatDragLines(3, 5, "The Smith Family")).toEqual(["3 guests from table 5", "The Smith Family"]);
+    expect(seatDragLines(2, 0).join("\n")).not.toContain("|");
+  });
+
+  it("moves only the grabbed group, while dragging the table moves every group", () => {
+    const { doc, source, target, smiths, cara } = seatedPair();
+    const together = assignGroupTable(doc, cara, source.id);
+    const chair = assignGroupTable(together, smiths, target.id);
+    expect(chair.groups.find((group) => group.id === smiths)?.tableId).toBe(target.id);
+    expect(chair.groups.find((group) => group.id === cara)?.tableId).toBe(source.id);
+    expect(chair.tables.find((table) => table.id === source.id)?.guestIds).toHaveLength(1);
+    const table = moveTableGuests(together, source.id, target.id);
+    expect(table.groups.find((group) => group.id === smiths)?.tableId).toBe(target.id);
+    expect(table.groups.find((group) => group.id === cara)?.tableId).toBe(target.id);
+    expect(table.tables.find((item) => item.id === source.id)?.guestIds).toEqual([]);
+  });
+});
 
 describe("whole-table guest moves", () => {
   it("moves every group onto the target and leaves the source empty", () => {
