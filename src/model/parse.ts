@@ -1,6 +1,12 @@
 import { createId } from "./ids";
 import { SCHEMA_VERSION, type GuestGroup, type Person, type ProjectDocument, type TableItem, type Underlay, type Vec, type VenueElement } from "./types";
 
+/**
+ * Read a saved plan. Schema 1 and 2 use the same fields: each guest has an id,
+ * groups point at those ids, and tables store seat ids. Loading stamps the
+ * current version and keeps every person, even when two share a name.
+ * IndexedDB, opened JSON files, and Firestore snapshots all come through here.
+ */
 export function parseProject(value: unknown): ProjectDocument | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<ProjectDocument>;
@@ -8,6 +14,8 @@ export function parseProject(value: unknown): ProjectDocument | null {
   const boundary = raw.boundary.filter(isVec);
   if (boundary.length < 3) return null;
   const settings = raw.settings;
+  const people = Array.isArray(raw.people) ? raw.people.map(parsePerson).filter((person): person is Person => person !== null) : [];
+  const groups = Array.isArray(raw.groups) ? raw.groups.map(parseGroup).filter((group): group is GuestGroup => group !== null) : [];
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : createId("project"),
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name : "Untitled event",
@@ -23,8 +31,8 @@ export function parseProject(value: unknown): ProjectDocument | null {
     underlay: parseUnderlay(raw.underlay),
     tables: raw.tables.map(parseTable).filter((table): table is TableItem => table !== null),
     elements: raw.elements.map(parseElement).filter((element): element is VenueElement => element !== null),
-    people: Array.isArray(raw.people) ? raw.people.map(parsePerson).filter((person): person is Person => person !== null) : [],
-    groups: Array.isArray(raw.groups) ? raw.groups.map(parseGroup).filter((group): group is GuestGroup => group !== null) : [],
+    people,
+    groups,
   };
 }
 

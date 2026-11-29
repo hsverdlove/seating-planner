@@ -92,13 +92,16 @@ describe("csv import into a plan", () => {
     "Solo Guest,,,,,",
   ].join("\n");
 
-  it("previews missing tables, unknown columns, and the name1 table rule", () => {
+  it("previews missing tables, unknown columns, and keeps repeated names apart", () => {
     const preview = previewGuestCsv(venue(), csv);
     expect(preview.unknownColumns).toEqual(["meal"]);
-    const smiths = preview.groups.find((group) => group.members[0]?.full === "John Smith")!;
-    expect(smiths.members.map((member) => member.full)).toEqual(["John Smith", "Mary Smith", "Emma Smith"]);
-    expect(smiths.tableNumber).toBe(5);
-    expect(smiths.tableMissing).toBe(false);
+    const smiths = preview.groups.filter((group) => group.members[0]?.full === "John Smith");
+    expect(smiths).toHaveLength(2);
+    expect(smiths[0].members.map((member) => member.full)).toEqual(["John Smith", "Mary Smith"]);
+    expect(smiths[0].tableNumber).toBe(5);
+    expect(smiths[1].members.map((member) => member.full)).toEqual(["John Smith", "Emma Smith"]);
+    expect(smiths[1].tableNumber).toBe(9);
+    expect(smiths[0].tableMissing).toBe(false);
     expect(preview.groups.find((group) => group.tableNumber === 21)?.tableMissing).toBe(true);
   });
 
@@ -107,9 +110,16 @@ describe("csv import into a plan", () => {
     const preview = parseGuestCsv(csv, start.tables.map((table) => table.number).filter((number): number is number => number !== null));
     const doc = applyGuestImport(start, preview, false);
     const table5 = doc.tables.find((table) => table.number === 5)!;
-    const smiths = doc.groups.find((group) => group.memberIds.length === 3)!;
-    expect(smiths.tableId).toBe(table5.id);
-    expect(table5.guestIds).toEqual(smiths.memberIds);
+    const table9 = doc.tables.find((table) => table.number === 9)!;
+    const at5 = doc.groups.find((group) => group.tableId === table5.id)!;
+    const at9 = doc.groups.find((group) => group.tableId === table9.id)!;
+    expect(at5.memberIds).toHaveLength(2);
+    expect(at9.memberIds).toHaveLength(2);
+    expect(table5.guestIds).toEqual(at5.memberIds);
+    expect(table9.guestIds).toEqual(at9.memberIds);
+    const johns = doc.people.filter((person) => person.full === "John Smith");
+    expect(johns).toHaveLength(2);
+    expect(new Set(johns.map((person) => person.id)).size).toBe(2);
     const missing = doc.groups.find((group) => group.tags.includes("college"))!;
     expect(missing.tableId).toBeNull();
     expect(doc.tables.some((table) => table.number === 21)).toBe(false);

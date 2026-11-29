@@ -7,7 +7,12 @@
  * in the document that gets saved.
  */
 
-export const SCHEMA_VERSION = 1;
+/**
+ * 1: guests, groups, and seat lists were already stored by id.
+ * 2: the same shape. A repeated name is a different guest, never a key.
+ * Loading any older file stamps 2 without rewriting ids or assignments.
+ */
+export const SCHEMA_VERSION = 2;
 
 export interface Vec {
   x: number;

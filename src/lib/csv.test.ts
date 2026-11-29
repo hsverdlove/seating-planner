@@ -33,11 +33,14 @@ describe("parseGuestCsv", () => {
     expect(preview.groups[0].members.map((member) => member.full)).toEqual(["A", "B", "C", "D", "E", "F"]);
   });
 
-  it("merges rows that share name1 and keeps the first table number when they disagree", () => {
-    const preview = parseGuestCsv("name1,name2,table\nJohn Smith,Mary Smith,5\nJohn Smith,Emma Smith,9\n", tables);
-    expect(preview.groups).toHaveLength(1);
-    expect(preview.groups[0].members.map((member) => member.full)).toEqual(["John Smith", "Mary Smith", "Emma Smith"]);
+  it("keeps two guests who share a name, including twice in one household", () => {
+    const preview = parseGuestCsv("name1,name2,table\nJohn Smith,Mary Smith,5\nJohn Smith,John Smith,9\n", tables);
+    expect(preview.groups).toHaveLength(2);
+    expect(preview.groups[0].members.map((member) => member.full)).toEqual(["John Smith", "Mary Smith"]);
     expect(preview.groups[0].tableNumber).toBe(5);
+    expect(preview.groups[1].members.map((member) => member.full)).toEqual(["John Smith", "John Smith"]);
+    expect(preview.groups[1].tableNumber).toBe(9);
+    expect(preview.warnings).toEqual([]);
   });
 
   it("flags a table number that is not on the plan and reports unknown columns", () => {

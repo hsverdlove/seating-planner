@@ -1,4 +1,5 @@
 import type { Door, Pillar, ProjectDocument, TableItem, Vec, WindowItem } from "./types";
+import { SCHEMA_VERSION } from "./types";
 import { createId } from "./ids";
 
 /**
@@ -114,7 +115,7 @@ export function createVenueProject(id = createId("project")): ProjectDocument {
   return {
     id,
     name: "Venue plan",
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     updatedAt: new Date().toISOString(),
     settings: { gridSize: 1, snap: true, showGrid: true, layoutLocked: false },
     boundary: [
@@ -172,7 +173,7 @@ export function createBlankProject(id = createId("project")): ProjectDocument {
   return {
     id,
     name: "Untitled event",
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     updatedAt: new Date().toISOString(),
     settings: { gridSize: 1, snap: true, showGrid: true, layoutLocked: false },
     boundary: [

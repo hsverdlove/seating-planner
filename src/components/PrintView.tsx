@@ -22,16 +22,16 @@ export function PrintView() {
           <div className="print-table" key={table.heading}>
             <h2>{table.heading}</h2>
             <ul>
-              {table.people.map((name) => (
-                <li key={name}>{name}</li>
+              {table.people.map((name, index) => (
+                <li key={`${table.heading}-${index}`}>{name}</li>
               ))}
             </ul>
           </div>
         ))}
         <h1>Alphabetical</h1>
         <ul className="escort">
-          {escort.map((card) => (
-            <li key={`${card.name}-${card.table}`}>
+          {escort.map((card, index) => (
+            <li key={`${index}-${card.table}`}>
               <span>{card.name}</span>
               <span>{card.table}</span>
             </li>

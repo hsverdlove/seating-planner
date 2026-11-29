@@ -1,0 +1,72 @@
+{
+  "id": "plan-old",
+  "name": "Saved reception",
+  "schemaVersion": 1,
+  "updatedAt": "2026-01-15T12:00:00.000Z",
+  "settings": { "gridSize": 1, "snap": true, "showGrid": true, "layoutLocked": false },
+  "boundary": [
+    { "x": 0, "y": 0 },
+    { "x": 40, "y": 0 },
+    { "x": 40, "y": 30 },
+    { "x": 0, "y": 30 }
+  ],
+  "underlay": null,
+  "tables": [
+    {
+      "id": "table-5",
+      "shape": "round",
+      "x": 10,
+      "y": 10,
+      "rotation": 0,
+      "width": 6,
+      "height": 6,
+      "sizeFromCapacity": false,
+      "minCapacity": 8,
+      "maxCapacity": 10,
+      "number": 5,
+      "name": "Family",
+      "oneSided": false,
+      "endChairs": false,
+      "guestIds": ["person-a", "person-b"]
+    },
+    {
+      "id": "table-8",
+      "shape": "round",
+      "x": 22,
+      "y": 10,
+      "rotation": 0,
+      "width": 6,
+      "height": 6,
+      "sizeFromCapacity": false,
+      "minCapacity": 8,
+      "maxCapacity": 10,
+      "number": 8,
+      "name": "",
+      "oneSided": false,
+      "endChairs": false,
+      "guestIds": ["person-c"]
+    }
+  ],
+  "elements": [],
+  "people": [
+    { "id": "person-a", "first": "Alex", "last": "Kim", "full": "Alex Kim", "groupId": "group-1", "tags": ["bride"] },
+    { "id": "person-b", "first": "Alex", "last": "Kim", "full": "Alex Kim", "groupId": "group-1", "tags": [] },
+    { "id": "person-c", "first": "Alex", "last": "Kim", "full": "Alex Kim", "groupId": "group-2", "tags": ["groom"] }
+  ],
+  "groups": [
+    {
+      "id": "group-1",
+      "memberIds": ["person-a", "person-b"],
+      "tags": ["family"],
+      "displayNameOverride": "The Kims",
+      "tableId": "table-5"
+    },
+    {
+      "id": "group-2",
+      "memberIds": ["person-c"],
+      "tags": ["friends"],
+      "displayNameOverride": null,
+      "tableId": "table-8"
+    }
+  ]
+}

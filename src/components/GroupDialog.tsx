@@ -207,7 +207,7 @@ function MemberRow({ person, alone, showTags }: { person: Person; alone: boolean
         <input
           aria-label={`Name for ${person.full}`}
           defaultValue={person.full}
-          key={person.full}
+          key={person.id}
           onBlur={(event) => {
             if (event.target.value.trim() && event.target.value.trim() !== person.full) {
               useStore.getState().commit((current) => renamePerson(current, person.id, event.target.value));

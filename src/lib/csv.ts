@@ -28,8 +28,9 @@ const KNOWN = new Set(["name", "tags", "table", "name1", "name2", "name3", "name
 /**
  * Parse a guest CSV.
  * `name` makes one single-person group per row.
- * `name1`..`name6` make one group per household. Rows that share the same
- * name1 are one group; if their table numbers disagree, the first name1 row wins.
+ * `name1`..`name6` make one group per row. A repeated name is another guest,
+ * in that row or on a later row. Nothing is merged or dropped because the
+ * text matches.
  */
 export function parseGuestCsv(csv: string, existingTableNumbers: readonly number[]): CsvPreview {
   const parsed = Papa.parse<Record<string, string>>(csv, {
@@ -68,53 +69,22 @@ function groupsFromName(rows: Record<string, string>[], existing: Set<number>, w
 }
 
 function groupsFromNameN(rows: Record<string, string>[], existing: Set<number>, warnings: string[]): ImportedGroup[] {
-  const order: Draft[] = [];
-  const byKey = new Map<string, Draft>();
+  const groups: ImportedGroup[] = [];
   rows.forEach((row, index) => {
     const names = [1, 2, 3, 4, 5, 6].map((n) => cell(row, `name${n}`)).filter(Boolean);
     if (names.length === 0) {
       if (cell(row, "table") || cell(row, "tags")) warnings.push(`Row ${index + 2} has no name.`);
       return;
     }
-    const primary = cell(row, "name1");
-    const key = primary ? normalize(primary) : `row-${index}`;
-    let draft = primary ? byKey.get(key) : undefined;
     const table = readTable(row, index, warnings);
-    if (!draft) {
-      draft = { members: [], tags: [], tableNumber: null, tableLocked: false };
-      byKey.set(key, draft);
-      order.push(draft);
-    }
-    for (const name of names) addMember(draft, name);
-    for (const tag of readTags(row)) {
-      if (!draft.tags.some((existing) => existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) draft.tags.push(tag);
-    }
-    if (!draft.tableLocked && table !== null) {
-      draft.tableNumber = table;
-      draft.tableLocked = true;
-    }
+    groups.push({
+      members: names.map(toPerson),
+      tags: readTags(row),
+      tableNumber: table,
+      tableMissing: table !== null && !existing.has(table),
+    });
   });
-  return order.map((draft) => ({
-    members: draft.members,
-    tags: draft.tags,
-    tableNumber: draft.tableNumber,
-    tableMissing: draft.tableNumber !== null && !existing.has(draft.tableNumber),
-  }));
-}
-
-interface Draft {
-  members: ImportedPerson[];
-  tags: string[];
-  tableNumber: number | null;
-  /** True once name1's first row provided a table number. Later rows cannot replace it. */
-  tableLocked: boolean;
-}
-
-function addMember(draft: Draft, full: string) {
-  const person = toPerson(full);
-  const key = normalize(person.full);
-  if (draft.members.some((member) => normalize(member.full) === key)) return;
-  draft.members.push(person);
+  return groups;
 }
 
 function toPerson(full: string): ImportedPerson {
@@ -148,6 +118,3 @@ function cell(row: Record<string, string>, key: string): string {
   return String(row[key] ?? "").trim().replace(/\s+/g, " ");
 }
 
-function normalize(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
