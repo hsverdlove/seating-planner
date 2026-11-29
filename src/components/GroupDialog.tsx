@@ -20,6 +20,26 @@ import { useStore } from "../state/store";
 import { askConfirm } from "./dialogs";
 import { Modal } from "./Modal";
 
+const SHOW_TAGS_KEY = "seating-planner:show-tags";
+
+/** The tag toggle stays on for later group dialogs until it is turned off. */
+export function tagsShownByDefault(): boolean {
+  try {
+    return localStorage.getItem(SHOW_TAGS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setTagsShown(shown: boolean) {
+  try {
+    if (shown) localStorage.setItem(SHOW_TAGS_KEY, "1");
+    else localStorage.removeItem(SHOW_TAGS_KEY);
+  } catch {
+    // Private browsing can block storage. The toggle still works for this dialog.
+  }
+}
+
 export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: () => void }) {
   const doc = useStore((state) => state.doc);
   const people = membersOf(doc, group);
@@ -33,7 +53,7 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
   const [merging, setMerging] = useState(false);
   const [mergeTarget, setMergeTarget] = useState("");
   const [adding, setAdding] = useState("");
-  const [showTags, setShowTags] = useState(false);
+  const [showTags, setShowTags] = useState(tagsShownByDefault);
   const alone = people.length < 2;
   const others = doc.groups.filter((item) => item.id !== group.id);
 
@@ -62,7 +82,13 @@ export function GroupDialog({ group, onClose }: { group: GuestGroup; onClose: ()
           title={showTags ? "Hide group and guest tags" : "Show group and guest tags"}
           aria-label={showTags ? "Hide group and guest tags" : "Show group and guest tags"}
           aria-pressed={showTags}
-          onClick={() => setShowTags((value) => !value)}
+          onClick={() =>
+            setShowTags((value) => {
+              const next = !value;
+              setTagsShown(next);
+              return next;
+            })
+          }
         >
           <Tag size={16} />
         </button>

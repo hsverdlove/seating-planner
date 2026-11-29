@@ -11,6 +11,7 @@ import { SettingsDialog } from "./SettingsDialog";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  localStorage.removeItem("seating-planner:show-tags");
 });
 
 function seed() {
@@ -52,6 +53,26 @@ describe("group dialog", () => {
     expect(useStore.getState().doc.groups[0].tags).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Add selected Group tags" }));
     expect(useStore.getState().doc.groups[0].tags).toEqual(["vip"]);
+  });
+
+  it("keeps the tag toggle on for the next group dialog until it is turned off", () => {
+    const doc = seed();
+    const { unmount } = render(<OpenGroup id={doc.groups[0].id} onClose={() => undefined} />);
+    expect(screen.queryByText("Group tags")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show group and guest tags" }));
+    unmount();
+    cleanup();
+
+    render(<OpenGroup id={doc.groups[1].id} onClose={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Hide group and guest tags" })).toBeTruthy();
+    expect(screen.getByText("Group tags")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide group and guest tags" }));
+    cleanup();
+
+    render(<OpenGroup id={doc.groups[0].id} onClose={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Show group and guest tags" })).toBeTruthy();
+    expect(screen.queryByText("Group tags")).toBeNull();
+    expect(localStorage.getItem("seating-planner:show-tags")).toBeNull();
   });
 
   it("merges the open group into the chosen group only after OK", () => {

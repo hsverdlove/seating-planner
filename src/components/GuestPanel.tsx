@@ -26,14 +26,13 @@ export function GuestPanel() {
   const [direction, setDirection] = useState<1 | -1>(1);
   const selected = ui.selectedGroupId;
   const dragged = useRef(false);
-  const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<CsvPreview | null>(null);
   const [hover, setHover] = useState<{ id: string; names: string } | null>(null);
   const allTags = collectTags(doc);
   const visible = sortGroups(doc, filterGroups(doc, { query, tags, table: "all" }), sort);
   if (direction < 0) visible.reverse();
-  const editingGroup = doc.groups.find((group) => group.id === editing) ?? null;
+  const editingGroup = doc.groups.find((group) => group.id === ui.editingGroupId) ?? null;
 
   useEffect(() => {
     const onFile = (event: Event) => {
@@ -145,7 +144,7 @@ export function GuestPanel() {
                   }
                   useStore.getState().patchUi({ selectedGroupId: group.id });
                 }}
-                onDoubleClick={() => setEditing(group.id)}
+                onDoubleClick={() => useStore.getState().patchUi({ editingGroupId: group.id })}
                 onMouseEnter={() => setHover({ id: group.id, names: membersOf(doc, group).map((person) => person.full).join(", ") || "No guests yet" })}
                 onMouseLeave={() => setHover((current) => (current?.id === group.id ? null : current))}
               >
@@ -167,7 +166,7 @@ export function GuestPanel() {
           }}
         />
       )}
-      {editingGroup && <GroupDialog group={editingGroup} onClose={() => setEditing(null)} />}
+      {editingGroup && <GroupDialog group={editingGroup} onClose={() => useStore.getState().patchUi({ editingGroupId: null })} />}
       {preview && <ImportDialog preview={preview} onClose={() => setPreview(null)} />}
     </aside>
   );

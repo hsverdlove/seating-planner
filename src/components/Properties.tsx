@@ -30,7 +30,7 @@ import {
 import type { TableItem, TableShape, VenueElement } from "../model/types";
 import { formatFeet } from "../lib/units";
 import { useStore } from "../state/store";
-import { DraftNumber } from "./DraftNumber";
+import { DraftNumber, DraftText } from "./DraftNumber";
 
 export function Properties() {
   const doc = useStore((state) => state.doc);
@@ -274,30 +274,23 @@ function TableFields({ table }: { table: TableItem }) {
           Move guests to…
         </button>
       )}
-      <label>
-        Number
-        <input
-          key={`${table.id}-${table.number ?? "x"}`}
-          defaultValue={table.number ?? ""}
-          inputMode="numeric"
-          onBlur={(event) => {
-            const text = event.target.value.trim();
-            commit((doc) => setTableNumber(doc, table.id, text === "" ? null : Number(text)));
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-          }}
-        />
-      </label>
-      <label>
-        Name
-        <input
-          key={`${table.id}-name-${table.name}`}
-          defaultValue={table.name}
-          placeholder="Optional"
-          onBlur={(event) => commit((doc) => updateTable(doc, table.id, { name: event.target.value }))}
-        />
-      </label>
+      <DraftText
+        label="Number"
+        value={table.number == null ? "" : String(table.number)}
+        inputMode="numeric"
+        onCommit={(text) => {
+          const trimmed = text.trim();
+          const next = trimmed === "" ? null : Number(trimmed);
+          if (next !== null && !Number.isFinite(next)) return;
+          commit((doc) => setTableNumber(doc, table.id, next));
+        }}
+      />
+      <DraftText
+        label="Name"
+        value={table.name}
+        placeholder="Optional"
+        onCommit={(text) => commit((doc) => updateTable(doc, table.id, { name: text }))}
+      />
       <label>
         Shape
         <select

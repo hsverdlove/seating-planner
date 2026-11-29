@@ -45,6 +45,8 @@ export interface UiState {
   multiSelect: boolean;
   calibratePoints: Vec[];
   selectedGroupId: string | null;
+  /** Group whose properties dialog is open. */
+  editingGroupId: string | null;
   seatDrag: SeatDrag | null;
   movePrompt: boolean;
 }
@@ -68,6 +70,7 @@ export function initialUi(): UiState {
     multiSelect: false,
     calibratePoints: [],
     selectedGroupId: null,
+    editingGroupId: null,
     seatDrag: null,
     movePrompt: false,
   };

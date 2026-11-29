@@ -12,7 +12,7 @@ The toolbar is icons (menu, tools, add, duplicate, delete, undo, zoom). Project 
 
 In Assign mode, dragging a chair moves that group and dragging a table moves its guests. From the guest list, drag a group onto a table, or double-click the group and set its table. Drag one group onto another to merge it after a confirmation. If a table move exceeds the target's max, choose Merge anyway, Swap, or Cancel. **Move guests to…** (M) moves a selected table's guests. The summary bar counts guests, seated, unassigned, and over-capacity tables. Assignments can be undone.
 
-**Print…** opens the browser print dialog, which can save a PDF: a landscape floor plan, then guests by table and an alphabetical list. **Export groups** and **Export guest list** use the same save dialog as **Save project**. **Clear project** asks before wiping the current plan.
+**Print…** opens the browser print dialog, which can save a PDF: a landscape floor plan, then guests by table and an alphabetical list. **Export groups** and **Export guest list** use the same save dialog as **Save project**. Locking the layout stops dragging and nudging; tables can still be rotated.
 
 ## Milestone 1
 

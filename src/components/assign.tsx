@@ -57,7 +57,13 @@ function hitAt(x: number, y: number, drag: SeatDrag): { id: string | null; kind:
 }
 
 export async function resolveSeatDrop(drag: SeatDrag, hit: { id: string | null; kind: "group" | "table" | null }) {
-  if (!hit.id || !hit.kind) return;
+  if (!hit.id || !hit.kind) {
+    if (drag.kind === "seated-group") {
+      useStore.getState().commit((doc) => assignGroupTable(doc, drag.id, null));
+      useStore.getState().patchUi({ selectedGroupId: drag.id });
+    }
+    return;
+  }
   const state = useStore.getState();
   if (drag.kind === "group" && hit.kind === "table") {
     state.commit((doc) => assignGroupTable(doc, drag.id, hit.id));

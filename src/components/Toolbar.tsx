@@ -158,9 +158,6 @@ export function Toolbar() {
         <button type="button" onClick={() => window.print()}>
           Print…
         </button>
-        <button type="button" onClick={() => void clearProject()}>
-          Clear project
-        </button>
       </Menu>
       <AccountButton />
       <SyncStatus />
@@ -395,18 +392,6 @@ function exportCsv(filename: string, title: string, description: string, build: 
   return saveTextFile(build(doc), filename, { description, mime: "text/csv", extension: ".csv" }, (suggested) =>
     askPrompt("Save file as", suggested, title),
   );
-}
-
-async function clearProject() {
-  const dirty = isDirty(useStore.getState().doc);
-  const ok = await askConfirm(
-    dirty
-      ? "Clear this plan? Unsaved changes will be discarded. A copy stays in Recent projects."
-      : "Clear this plan? The room and guests are wiped. A copy stays in Recent projects.",
-    { title: "Clear project", confirmLabel: "Clear", danger: true },
-  );
-  if (!ok) return;
-  useStore.getState().replace(createBlankProject());
 }
 
 function duplicateSelection() {

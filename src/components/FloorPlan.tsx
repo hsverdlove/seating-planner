@@ -106,7 +106,6 @@ export function FloorPlan() {
   }, []);
 
   const view = ui.viewport;
-  const locked = doc.settings.layoutLocked;
 
   function onPointerDown(event: React.PointerEvent<SVGSVGElement>) {
     const svg = svgRef.current;
@@ -190,7 +189,7 @@ export function FloorPlan() {
       });
       return;
     }
-    if (handle === "rotate" && id && !locked) {
+    if (handle === "rotate" && id) {
       const box = itemBox(state.doc, id);
       if (!box) return;
       state.patchUi({ selection: [id], selectedVertex: null });
@@ -498,9 +497,24 @@ export function FloorPlan() {
   function onDoubleClick(event: React.MouseEvent<SVGSVGElement>) {
     const svg = svgRef.current;
     const state = useStore.getState();
-    if (!svg || state.doc.settings.layoutLocked) return;
+    if (!svg) return;
     const target = event.target as Element;
-    if (target.closest("[data-id]")?.getAttribute("data-id") !== "boundary") return;
+    const chair = target.closest("[data-chair]");
+    if (chair) {
+      const tableId = chair.getAttribute("data-id") ?? "";
+      const index = Number(chair.getAttribute("data-chair"));
+      const table = state.doc.tables.find((item) => item.id === tableId);
+      const personId = table?.guestIds[index];
+      const groupId = personId ? groupIdForPerson(state.doc, personId) : null;
+      if (groupId) state.patchUi({ editingGroupId: groupId });
+      return;
+    }
+    const id = target.closest("[data-id]")?.getAttribute("data-id");
+    if (id && id !== "boundary") {
+      state.patchUi({ propertiesCollapsed: false, sheetOpen: true, selection: state.ui.selection.includes(id) ? state.ui.selection : [id] });
+      return;
+    }
+    if (state.doc.settings.layoutLocked || id !== "boundary") return;
     const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
     state.commit((current) => {
       const next = insertOnNearestEdge(current.boundary, point, 1.5);
@@ -561,7 +575,7 @@ export function FloorPlan() {
             </clipPath>
           </defs>
           {visualDoc.elements.map((element) => (
-            <ElementView key={element.id} element={element} zoom={view.zoom} active={selected.has(element.id)} locked={locked} />
+            <ElementView key={element.id} element={element} zoom={view.zoom} active={selected.has(element.id)} />
           ))}
           {visualDoc.tables.map((table) => (
             <TableView
@@ -570,7 +584,6 @@ export function FloorPlan() {
               doc={visualDoc}
               zoom={view.zoom}
               active={selected.has(table.id)}
-              locked={locked}
               hotTable={tip?.kind === "table" && tip.id === table.id}
               hotGroup={hotGroup}
               hotChair={tip?.kind === "chair" && tip.id === table.id ? tip.chair : null}
@@ -748,7 +761,6 @@ function TableView({
   doc,
   zoom,
   active,
-  locked,
   hotTable,
   hotGroup,
   hotChair,
@@ -758,7 +770,6 @@ function TableView({
   doc: ProjectDocument;
   zoom: number;
   active: boolean;
-  locked: boolean;
   hotTable: boolean;
   hotGroup: string | null;
   hotChair: number | null;
@@ -815,7 +826,7 @@ function TableView({
           </text>
         )}
       </g>
-      {!locked && active && (
+      {active && (
         <g>
           <line className="handle-stem" x1={0} y1={-box.height / 2} x2={0} y2={-box.height / 2 - 1.3} />
           <circle data-id={table.id} data-handle="rotate" cx={0} cy={-box.height / 2 - 1.3} r={7 / zoom} className="rotate-handle" />
@@ -889,7 +900,7 @@ function PlanTip({ tip, doc }: { tip: Tip; doc: ProjectDocument }) {
   );
 }
 
-function ElementView({ element, zoom, active, locked }: { element: VenueElement; zoom: number; active: boolean; locked: boolean }) {
+function ElementView({ element, zoom, active }: { element: VenueElement; zoom: number; active: boolean }) {
   if (element.kind === "wall") {
     return (
       <g data-id={element.id}>
@@ -932,7 +943,7 @@ function ElementView({ element, zoom, active, locked }: { element: VenueElement;
           {element.text}
         </text>
       )}
-      {active && element.kind !== "label" && !locked && (
+      {active && element.kind !== "label" && (
         <circle data-id={element.id} data-handle="rotate" cx={0} cy={-sizeOf(element).height / 2 - 1.2} r={7 / zoom} className="rotate-handle" />
       )}
     </g>

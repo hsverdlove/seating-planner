@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { addGuest, assignGroupTable } from "../model/guests";
+import { createVenueProject } from "../model/template";
+import { initialUi, useStore } from "../state/store";
+import { resolveSeatDrop } from "./assign";
+import { FloorPlan } from "./FloorPlan";
+import { flushPropertyEdits } from "./DraftNumber";
+import { GuestPanel } from "./GuestPanel";
+import { Properties } from "./Properties";
+import { Toolbar } from "./Toolbar";
+
+afterEach(() => cleanup());
+
+function tableByNumber(number: number) {
+  return useStore.getState().doc.tables.find((table) => table.number === number)!;
+}
+
+describe("Harry's latest feedback", () => {
+  it("does not offer Clear project", () => {
+    useStore.setState({ doc: createVenueProject("menu"), past: [], future: [], ui: initialUi() });
+    render(<Toolbar />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.queryByRole("button", { name: "Clear project" })).toBeNull();
+    expect(screen.getByRole("button", { name: "New project" })).toBeTruthy();
+  });
+
+  it("opens the group dialog from an occupied chair and ignores an empty one", () => {
+    let doc = addGuest(createVenueProject("chair"), { full: "Ada Stone" });
+    const groupId = doc.groups[0].id;
+    const table = doc.tables.find((item) => item.number === 1)!;
+    doc = assignGroupTable(doc, groupId, table.id);
+    useStore.setState({ doc, past: [], future: [], ui: { ...initialUi(), canvasSize: { w: 800, h: 600 } } });
+    render(
+      <>
+        <FloorPlan />
+        <GuestPanel />
+      </>,
+    );
+    const occupied = document.querySelector(`[data-id="${table.id}"][data-chair="0"]`) as Element;
+    fireEvent.doubleClick(occupied);
+    expect(useStore.getState().ui.editingGroupId).toBe(groupId);
+    expect(screen.getByRole("dialog", { name: "Group" })).toBeTruthy();
+
+    useStore.getState().patchUi({ editingGroupId: null });
+    const empty = document.querySelector(`[data-id="${table.id}"][data-chair="1"]`) as Element;
+    expect(empty).toBeTruthy();
+    fireEvent.doubleClick(empty);
+    expect(useStore.getState().ui.editingGroupId).toBeNull();
+  });
+
+  it("opens a hidden properties pane when a table is double-clicked", () => {
+    const doc = createVenueProject("pane");
+    const table = doc.tables.find((item) => item.number === 1)!;
+    useStore.setState({
+      doc,
+      past: [],
+      future: [],
+      ui: { ...initialUi(), propertiesCollapsed: true, canvasSize: { w: 800, h: 600 } },
+    });
+    render(<FloorPlan />);
+    const top = document.querySelector(`g[data-id="${table.id}"] .table-top`) as Element;
+    fireEvent.doubleClick(top);
+    expect(useStore.getState().ui.propertiesCollapsed).toBe(false);
+    expect(useStore.getState().ui.selection).toContain(table.id);
+  });
+
+  it("keeps the rotate handle when the layout is locked", () => {
+    const doc = createVenueProject("lock");
+    const table = doc.tables.find((item) => item.number === 1)!;
+    useStore.setState({
+      doc: { ...doc, settings: { ...doc.settings, layoutLocked: true } },
+      past: [],
+      future: [],
+      ui: { ...initialUi(), selection: [table.id], canvasSize: { w: 800, h: 600 } },
+    });
+    render(<FloorPlan />);
+    expect(document.querySelector(`[data-id="${table.id}"][data-handle="rotate"]`)).toBeTruthy();
+  });
+
+  it("unassigns a seated group dropped on empty space", async () => {
+    let doc = addGuest(createVenueProject("drop"), { full: "Bea Stone" });
+    const groupId = doc.groups[0].id;
+    const table = doc.tables.find((item) => item.number === 1)!;
+    doc = assignGroupTable(doc, groupId, table.id);
+    useStore.setState({ doc, past: [], future: [], ui: initialUi() });
+    await resolveSeatDrop(
+      { kind: "seated-group", id: groupId, sourceTableId: table.id, x: 0, y: 0, overId: null, overKind: null },
+      { id: null, kind: null },
+    );
+    expect(useStore.getState().doc.groups.find((group) => group.id === groupId)?.tableId).toBeNull();
+  });
+
+  it("saves a numeric draft onto the original table when another object is clicked", () => {
+    const doc = createVenueProject("draft");
+    const first = doc.tables.find((item) => item.number === 1)!;
+    const second = doc.tables.find((item) => item.number === 2)!;
+    useStore.setState({ doc, past: [], future: [], ui: { ...initialUi(), selection: [first.id] } });
+    render(<Properties />);
+    const input = screen.getByRole("spinbutton", { name: "Max seats" }) as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "14" } });
+    document.documentElement.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    useStore.getState().patchUi({ selection: [second.id] });
+    expect(tableByNumber(1).maxCapacity).toBe(14);
+    expect(tableByNumber(2).maxCapacity).not.toBe(14);
+  });
+
+  it("saves a name draft the same way, and Escape drops it", () => {
+    const doc = createVenueProject("name");
+    const table = doc.tables.find((item) => item.number === 1)!;
+    useStore.setState({ doc, past: [], future: [], ui: { ...initialUi(), selection: [table.id] } });
+    render(<Properties />);
+    const name = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: "Head table" } });
+    flushPropertyEdits();
+    expect(tableByNumber(1).name).toBe("Head table");
+
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: "Nope" } });
+    fireEvent.keyDown(name, { key: "Escape" });
+    fireEvent.blur(name);
+    expect(tableByNumber(1).name).toBe("Head table");
+  });
+});
