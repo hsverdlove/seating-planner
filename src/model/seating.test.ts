@@ -3,7 +3,7 @@ import { packedSeatIds } from "../lib/pack";
 import { setTableCapacity } from "./ops";
 import { addGuest, assignGroupTable } from "./guests";
 import { createVenueProject } from "./template";
-import { moveImpact, moveTableGuests, seatDragLines, seatingSummary, swapTableGuests } from "./seating";
+import { hoverTableTitle, moveImpact, moveTableGuests, seatDragLines, seatingSummary, swapTableGuests } from "./seating";
 import { initialUi, useStore } from "../state/store";
 
 function seatedPair() {
@@ -19,6 +19,20 @@ function seatedPair() {
   doc = assignGroupTable(doc, cara, target.id);
   return { doc, source, target, smiths, cara };
 }
+
+describe("table hover title", () => {
+  it("appends the name for every table, including table 0, and omits a blank name", () => {
+    const doc = createVenueProject("hover");
+    const plain = doc.tables.find((table) => table.number === 5)!;
+    const sweetheart = doc.tables.find((table) => table.number === 0)!;
+    expect(hoverTableTitle(plain)).toBe("Table 5");
+    expect(hoverTableTitle({ ...plain, name: "Family" })).toBe("Table 5 - Family");
+    expect(hoverTableTitle(sweetheart)).toBe("Table 0 - Sweetheart");
+    expect(hoverTableTitle({ number: plain.number, name: "Oval" })).toBe("Table 5 - Oval");
+    expect(hoverTableTitle({ ...plain, number: null, name: "Head" })).toBe("Table - Head");
+    expect(hoverTableTitle({ ...plain, name: "   " })).toBe("Table 5");
+  });
+});
 
 describe("chair and table drags", () => {
   it("labels a table drag with the guest count and a chair drag with the group", () => {

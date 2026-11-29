@@ -5,7 +5,7 @@ import { groupIdForPerson } from "../lib/pack";
 import { tableLabelLayout } from "../lib/tableLabels";
 import { niceScaleFeet } from "../lib/units";
 import { groupDisplayName } from "../model/guests";
-import { seatingSummary } from "../model/seating";
+import { hoverTableTitle, seatingSummary } from "../model/seating";
 import { clientToWorld, fitView, zoomAt } from "../lib/view";
 import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
 import { addWall, chairsFor, moveVertex, placeAt, rotateItem, setTableNumber, translateItems } from "../model/ops";
@@ -1007,7 +1007,7 @@ function PlanTip({ tip, doc }: { tip: Tip; doc: ProjectDocument }) {
     const people = table.guestIds.map((id) => doc.people.find((person) => person.id === id)?.full).filter(Boolean);
     return (
       <div className="plan-tip" style={{ left: tip.x, top: tip.y }}>
-        <strong>{table.number === null ? "Table" : `Table ${table.number}`}</strong>
+        <strong>{hoverTableTitle(table)}</strong>
         <span>
           {people.length} guest{people.length === 1 ? "" : "s"}
           {table.maxCapacity ? ` · max ${table.maxCapacity}` : ""}

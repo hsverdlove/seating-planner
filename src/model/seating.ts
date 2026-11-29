@@ -14,6 +14,13 @@ export function tableLabel(table: TableItem): string {
   return table.name ? `Table ${table.number} · ${table.name}` : `Table ${table.number}`;
 }
 
+/** Hover title. A name is appended for every table shape, including table 0. */
+export function hoverTableTitle(table: Pick<TableItem, "number" | "name">): string {
+  const number = table.number === null ? "Table" : `Table ${table.number}`;
+  const name = table.name.trim();
+  return name ? `${number} - ${name}` : number;
+}
+
 export function guestsAt(doc: ProjectDocument, tableId: string): number {
   return doc.groups.filter((group) => group.tableId === tableId).reduce((sum, group) => sum + group.memberIds.length, 0);
 }
