@@ -58,7 +58,7 @@ describe("field layout", () => {
 });
 
 describe("assign mode copy", () => {
-  it("describes dragging, not tapping a group then a table", () => {
+  it("shows no help banner and no close button", () => {
     useStore.setState({
       doc: createVenueProject("banner"),
       past: [],
@@ -66,7 +66,7 @@ describe("assign mode copy", () => {
       ui: { ...initialUi(), mode: "assign" },
     });
     render(<FloorPlan />);
-    expect(screen.getByText("Drag a chair to move that group. Drag a table to move its guests.")).toBeTruthy();
-    expect(screen.queryByText(/tap a group/i)).toBeNull();
+    expect(screen.queryByText(/Drag a chair/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 });

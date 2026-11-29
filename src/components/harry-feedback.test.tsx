@@ -9,6 +9,7 @@ import { FloorPlan } from "./FloorPlan";
 import { flushPropertyEdits } from "./DraftNumber";
 import { GuestPanel } from "./GuestPanel";
 import { Properties } from "./Properties";
+import { SettingsDialog } from "./SettingsDialog";
 import { Toolbar } from "./Toolbar";
 
 afterEach(() => cleanup());
@@ -123,5 +124,13 @@ describe("Harry's latest feedback", () => {
     fireEvent.keyDown(name, { key: "Escape" });
     fireEvent.blur(name);
     expect(tableByNumber(1).name).toBe("Head table");
+  });
+
+  it("switches to Assign mode when the layout is locked", () => {
+    useStore.setState({ doc: createVenueProject("lock-mode"), past: [], future: [], ui: { ...initialUi(), mode: "layout", tool: "select" } });
+    render(<SettingsDialog onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lock layout" }));
+    expect(useStore.getState().doc.settings.layoutLocked).toBe(true);
+    expect(useStore.getState().ui).toMatchObject({ mode: "assign", tool: "select" });
   });
 });

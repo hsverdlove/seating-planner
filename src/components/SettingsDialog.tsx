@@ -28,10 +28,18 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         Snap to grid and guides
       </label>
       <label className="check">
-        <input type="checkbox" checked={settings.layoutLocked} onChange={(event) => commit({ layoutLocked: event.target.checked })} />
+        <input
+          type="checkbox"
+          checked={settings.layoutLocked}
+          onChange={(event) => {
+            const locked = event.target.checked;
+            commit({ layoutLocked: locked });
+            if (locked) useStore.getState().patchUi({ mode: "assign", tool: "select", placeKind: null, wallStart: null, calibratePoints: [] });
+          }}
+        />
         Lock layout
       </label>
-      <p className="muted">Locking stops dragging and nudging. Rotation stays available, and sizes, names, numbers, and guests stay editable.</p>
+      <p className="muted">Locking stops dragging and nudging, and switches to Assign. You can still add objects and rotate. Sizes, names, numbers, and guests stay editable.</p>
       <div className="dialog-actions">
         <button type="button" className="primary" onClick={onClose}>
           Close

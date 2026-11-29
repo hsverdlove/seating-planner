@@ -39,10 +39,25 @@ interface Gesture {
 
 type PressHit = { key: string; objectId: string | null; chairIndex: number | null };
 
-/** Identity of the element under the cursor at pointerdown, before capture retargets the event. */
-function describePress(target: Element): PressHit {
-  const chair = target.closest("[data-chair]");
-  const host = chair ?? target.closest("[data-id]");
+/**
+ * Identity of the element under the cursor at pointerdown.
+ * The table top is painted over the inner half of each chair, so a Select-mode
+ * press can report the table even when the pointer is on a chair. Look through
+ * the stack for that chair before treating the press as the table body.
+ */
+function describePress(target: Element, clientX: number, clientY: number): PressHit {
+  let chair: Element | null = target.closest?.("[data-chair]") ?? null;
+  if (!chair && typeof document.elementsFromPoint === "function") {
+    for (const node of document.elementsFromPoint(clientX, clientY)) {
+      if (!(node instanceof Element)) continue;
+      const found = node.closest("[data-chair]");
+      if (found) {
+        chair = found;
+        break;
+      }
+    }
+  }
+  const host = chair ?? target.closest?.("[data-id]") ?? null;
   const objectId = host?.getAttribute("data-id") ?? null;
   const chairIndex = chair ? Number(chair.getAttribute("data-chair")) : null;
   return { key: `${objectId ?? ""}:${chairIndex ?? ""}`, objectId, chairIndex };
@@ -129,6 +144,7 @@ export function FloorPlan() {
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size >= 2) {
       gesture.current = null;
+      pressHit.current = null;
       setPreview(null);
       const pts = [...pointers.current.values()];
       const viewNow = useStore.getState().ui.viewport;
@@ -146,7 +162,7 @@ export function FloorPlan() {
     const state = useStore.getState();
     const point = clientToWorld(svg, event.clientX, event.clientY, state.ui.viewport);
     const target = event.target as Element;
-    pressHit.current = event.button === 0 ? describePress(target) : null;
+    pressHit.current = event.button === 0 && target instanceof Element ? describePress(target, event.clientX, event.clientY) : null;
     const handle = target.closest("[data-handle]")?.getAttribute("data-handle");
     const vertexAttr = target.closest("[data-vertex]")?.getAttribute("data-vertex");
     const id = target.closest("[data-id]")?.getAttribute("data-id");
@@ -160,23 +176,23 @@ export function FloorPlan() {
       }
       return;
     }
-    if (state.ui.tool === "place" && state.ui.placeKind && !locked && !panning) {
+    if (state.ui.tool === "place" && state.ui.placeKind && !panning) {
       const grid = state.doc.settings.gridSize;
       const placed = placeAt(state.doc, state.ui.placeKind, {
         x: snapValue(point.x, grid, state.doc.settings.snap),
         y: snapValue(point.y, grid, state.doc.settings.snap),
       });
       state.commit(() => placed.doc);
-      state.patchUi({ selection: [placed.id], tool: "select", placeKind: null, selectedVertex: null });
+      state.patchUi({ selection: [placed.id], tool: "select", mode: "layout", placeKind: null, selectedVertex: null });
       return;
     }
-    if (state.ui.tool === "wall" && !locked && !panning) {
+    if (state.ui.tool === "wall" && !panning) {
       if (!state.ui.wallStart) {
         state.patchUi({ wallStart: point });
       } else {
         const wall = addWall(state.doc, state.ui.wallStart, point);
         state.commit(() => wall.doc);
-        state.patchUi({ wallStart: null, selection: [wall.id] });
+        state.patchUi({ wallStart: null, selection: [wall.id], tool: "select", mode: "layout" });
       }
       return;
     }
@@ -368,7 +384,10 @@ export function FloorPlan() {
     if (!gesture.current?.moved) updateTip(event, svg);
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    const moved = Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > 3;
+    // A chair press in Select mode otherwise starts a table drag. A few pixels of
+    // double-click wobble would move the chair away and the second click would miss it.
+    const slop = pressHit.current?.chairIndex != null ? 8 : 3;
+    const moved = Math.hypot(event.clientX - current.startClientX, event.clientY - current.startClientY) > slop;
     if (moved) current.moved = true;
     if (!current.moved) return;
     if (current.kind === "seat") {
@@ -463,7 +482,9 @@ export function FloorPlan() {
     if (pointers.current.size < 2) pinch.current = null;
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) {
-      pressHit.current = null;
+      // Place, and a locked Select click, never start a drag gesture. The click still counts.
+      if (!current) noteClick(event, false);
+      else pressHit.current = null;
       return;
     }
     const moved = current.moved;
@@ -729,14 +750,6 @@ export function FloorPlan() {
         <i />
       </div>
       <SummaryBar />
-      {ui.mode === "assign" && (
-        <div className="mode-banner">
-          <span>Drag a chair to move that group. Drag a table to move its guests.</span>
-          <button type="button" className="banner-exit" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select" })}>
-            Done
-          </button>
-        </div>
-      )}
       {ui.mode === "number" && (
         <div className="mode-banner">
           <span>Click tables in order. Next number is {ui.numberNext}.</span>
@@ -773,14 +786,11 @@ export function FloorPlan() {
 
 function ModeChip() {
   const ui = useStore((state) => state.ui);
-  const exit = () => useStore.getState().patchUi({ mode: "layout", tool: "select", placeKind: null, wallStart: null, calibratePoints: [] });
-  if (ui.mode === "layout" && ui.tool !== "place" && ui.tool !== "wall" && ui.tool !== "calibrate") return null;
-  const label =
-    ui.mode === "assign" ? "Assign" : ui.mode === "number" ? `Number ${ui.numberNext}` : ui.tool === "wall" ? "Wall" : ui.tool === "calibrate" ? "Scale" : "Place";
-  return (
-    <div className="mode-chip">
-      <span>{label}</span>
-      {ui.mode === "number" && (
+  const cancelTool = () => useStore.getState().patchUi({ tool: "select", placeKind: null, wallStart: null, calibratePoints: [] });
+  if (ui.mode === "number") {
+    return (
+      <div className="mode-chip">
+        <span>Number {ui.numberNext}</span>
         <label className="check">
           <input
             type="checkbox"
@@ -794,8 +804,18 @@ function ModeChip() {
           />
           Start at 0
         </label>
-      )}
-      <button type="button" onClick={exit}>
+        <button type="button" onClick={() => useStore.getState().patchUi({ mode: "layout", tool: "select" })}>
+          Done
+        </button>
+      </div>
+    );
+  }
+  if (ui.tool !== "place" && ui.tool !== "wall" && ui.tool !== "calibrate") return null;
+  const label = ui.tool === "wall" ? "Wall" : ui.tool === "calibrate" ? "Scale" : "Place";
+  return (
+    <div className="mode-chip">
+      <span>{label}</span>
+      <button type="button" onClick={cancelTool}>
         Done
       </button>
     </div>

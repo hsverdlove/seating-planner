@@ -206,13 +206,13 @@ export function Toolbar() {
             <button
               type="button"
               key={item.kind}
-              onClick={() => useStore.getState().patchUi({ tool: "place", placeKind: item.kind, mode: "layout" })}
+              onClick={() => useStore.getState().patchUi({ tool: "place", placeKind: item.kind })}
             >
               <item.icon size={16} />
               {item.label}
             </button>
           ))}
-          <button type="button" onClick={() => useStore.getState().patchUi({ tool: "wall", wallStart: null, mode: "layout" })}>
+          <button type="button" onClick={() => useStore.getState().patchUi({ tool: "wall", wallStart: null })}>
             <RectangleHorizontal size={16} />
             Wall
           </button>
