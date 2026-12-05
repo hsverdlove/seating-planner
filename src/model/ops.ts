@@ -41,6 +41,7 @@ export function changeTableShape(doc: ProjectDocument, id: string, shape: TableS
         next.width = diameter;
         next.height = diameter;
       }
+      if (shape === "rect" && table.shape !== "rect") next.endChairs = false;
       if (next.sizeFromCapacity) {
         const size = defaultTableSize(shape, next.maxCapacity);
         next.width = size.width;

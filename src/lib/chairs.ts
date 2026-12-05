@@ -95,20 +95,33 @@ function layoutRect(table: ChairTable, count: number, seated: number): ChairPlac
   const width = Math.max(table.width, 0.5);
   const height = Math.max(table.height, 0.5);
   const oneSided = Boolean(table.oneSided);
+  const endChairs = Boolean(table.endChairs);
+  // End chairs keep the old front, right, back, left order so saved seat indexes stay put.
+  // Without them, only the long sides are used. A square treats the front and back as the long sides.
   const sides: { name: SideName; length: number }[] = oneSided
-    ? table.endChairs
+    ? endChairs
       ? [
           { name: "left", length: height },
           { name: "front", length: width },
           { name: "right", length: height },
         ]
       : [{ name: "front", length: width }]
-    : [
-        { name: "front", length: width },
-        { name: "right", length: height },
-        { name: "back", length: width },
-        { name: "left", length: height },
-      ];
+    : endChairs
+      ? [
+          { name: "front", length: width },
+          { name: "right", length: height },
+          { name: "back", length: width },
+          { name: "left", length: height },
+        ]
+      : width >= height
+        ? [
+            { name: "front", length: width },
+            { name: "back", length: width },
+          ]
+        : [
+            { name: "left", length: height },
+            { name: "right", length: height },
+          ];
   const counts = distributeByLength(
     count,
     sides.map((side) => side.length),

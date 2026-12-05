@@ -98,6 +98,7 @@ export async function uploadProject(document: ProjectDocument, owner: CloudUser)
     name: document.name,
     updatedAt: document.updatedAt,
     schemaVersion: document.schemaVersion,
+    trashedAt: document.trashedAt ?? null,
     project: document,
   });
 }
@@ -107,6 +108,7 @@ export async function pushProject(document: ProjectDocument): Promise<void> {
     name: document.name,
     updatedAt: document.updatedAt,
     schemaVersion: document.schemaVersion,
+    trashedAt: document.trashedAt ?? null,
     project: document,
   });
 }
@@ -127,18 +129,38 @@ export function watchProject(id: string, onProject: (doc: ProjectDocument | null
   );
 }
 
-export async function listCloudProjects(email: string): Promise<{ id: string; name: string; updatedAt: string }[]> {
+export interface CloudProjectSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  ownerEmail: string;
+  trashedAt: string | null;
+}
+
+function trashedAtOf(data: Record<string, unknown>): string | null {
+  if (typeof data.trashedAt === "string" && data.trashedAt) return data.trashedAt;
+  const project = data.project;
+  if (project && typeof project === "object" && "trashedAt" in project) {
+    const value = (project as { trashedAt?: unknown }).trashedAt;
+    if (typeof value === "string" && value) return value;
+  }
+  return null;
+}
+
+export async function listCloudProjects(email: string): Promise<CloudProjectSummary[]> {
   const services = cloudServices();
   if (!services) return [];
   const listed = query(collection(services.db, "projects"), where("memberEmails", "array-contains", email));
   const snapshot = await getDocs(listed);
   return snapshot.docs
     .map((item) => {
-      const data = item.data();
+      const data = item.data() as Record<string, unknown>;
       return {
         id: item.id,
         name: typeof data.name === "string" ? data.name : "Untitled event",
         updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : "",
+        ownerEmail: typeof data.ownerEmail === "string" ? data.ownerEmail : "",
+        trashedAt: trashedAtOf(data),
       };
     })
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));

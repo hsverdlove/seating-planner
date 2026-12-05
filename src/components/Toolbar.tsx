@@ -31,17 +31,20 @@ import { fitView, zoomAt } from "../lib/view";
 import { boundaryFrame } from "../model/measure";
 import { deleteItems, duplicateItems, quickAddTables, setUnderlay, type PlaceKind } from "../model/ops";
 import { parseProject } from "../model/parse";
-import { createBlankProject, createVenueProject, venueUnderlayPlacement } from "../model/template";
-import type { TableShape } from "../model/types";
-import { loadCloudProject, listCloudProjects, uploadProject } from "../firebase/api";
+import { createBlankProject, createLithosProject, createVenueProject, venueUnderlayPlacement } from "../model/template";
+import type { ProjectDocument, TableShape } from "../model/types";
+import { deleteCloudProject, listCloudProjects, loadCloudProject, pushProject, readMembers, uploadProject, type CloudProjectSummary, type CloudUser } from "../firebase/api";
 import { isFirebaseConfigured } from "../firebase/config";
-import { markCloudLinked } from "../firebase/links";
+import { dismissCloudProject, forgetCloudLink, isCloudDismissed, isCloudLinked, markCloudLinked } from "../firebase/links";
+import { emailKey } from "../firebase/members";
 import { patchCloudSession, useCloudSession } from "../firebase/session";
-import { listProjects, loadProject, readImageFile, readJsonFile, saveProjectFile, saveTextFile } from "../persistence/db";
+import { deleteProject, emptyLocalTrash, listProjects, listTrashedProjects, loadProject, projectToOpenAfterTrash, readImageFile, readJsonFile, saveProject, saveProjectFile, saveTextFile } from "../persistence/db";
+import { planMenuAction, withTrashed, withoutTrash } from "../persistence/trash";
 import { isDirty } from "../state/dirty";
 import { openExistingProject } from "../state/open";
 import { useStore } from "../state/store";
 import { AccountButton, SyncStatus } from "./AccountButton";
+import { holdCloudPushes } from "./CloudSync";
 import { askAlert, askConfirm, askPrompt } from "./dialogs";
 import { ShareDialog } from "./ShareDialog";
 import { Menu } from "./Menu";
@@ -77,8 +80,33 @@ export function Toolbar() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const cloud = useCloudSession();
   const configured = isFirebaseConfigured();
+  const linkedHere = Boolean(cloud.user) && isCloudLinked(doc.id);
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+  useEffect(() => {
+    if (!linkedHere || !cloud.user) {
+      setOwnerEmail(null);
+      return;
+    }
+    let cancel = false;
+    void readMembers(doc.id)
+      .then((members) => {
+        if (!cancel) setOwnerEmail(members?.ownerEmail ?? "");
+      })
+      .catch(() => {
+        if (!cancel) setOwnerEmail("");
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [doc.id, linkedHere, cloud.user]);
+  const fileAction =
+    !linkedHere || !cloud.user || ownerEmail === null
+      ? "trash"
+      : planMenuAction({ cloudLinked: true, ownerEmail, userEmail: cloud.user.email });
   const selection = ui.selection.filter((id) => id !== "boundary" && id !== "underlay");
 
   const zoom = (factor: number) => {
@@ -103,7 +131,7 @@ export function Toolbar() {
         <button type="button" onClick={() => confirmNew("Start a new blank room?", () => useStore.getState().replace(createBlankProject()))}>
           New project
         </button>
-        <button type="button" onClick={() => confirmNew("Open the venue template?", () => useStore.getState().replace(createVenueProject()))}>
+        <button type="button" onClick={() => setTemplatesOpen(true)}>
           New from template
         </button>
         <button type="button" onClick={() => setTraceOpen(true)}>
@@ -117,6 +145,12 @@ export function Toolbar() {
         </button>
         <button type="button" onClick={() => setProjectsOpen(true)}>
           Recent projects
+        </button>
+        <button type="button" onClick={() => void trashOrRemoveCurrent(cloud.user)}>
+          {fileAction === "remove" ? "Remove from my list" : "Move to Trash"}
+        </button>
+        <button type="button" onClick={() => setTrashOpen(true)}>
+          Trash…
         </button>
         {configured && (
           <button type="button" onClick={() => setShareOpen(true)}>
@@ -302,13 +336,15 @@ export function Toolbar() {
       <input ref={csvRef} id="guest-csv-menu" type="file" accept=".csv,text/csv" hidden onChange={(event) => dispatchCsv(event)} />
       {quickOpen && <QuickAdd onClose={() => setQuickOpen(false)} />}
       {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
+      {templatesOpen && <TemplateChooser onClose={() => setTemplatesOpen(false)} />}
+      {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
       {traceOpen && (
         <Modal label="Trace over an image" onClose={() => setTraceOpen(false)}>
           <div className="dialog-form">
             <h2>Trace over an image</h2>
-            <p className="muted">Put a picture under the plan and line the room up with it.</p>
+            <p className="muted">The picture sits on top of the plan. Drag it while it is unlocked, and set its width or scale from the image properties.</p>
             <button
               type="button"
               onClick={() => {
@@ -431,7 +467,7 @@ async function loadJson(event: React.ChangeEvent<HTMLInputElement>) {
     void askAlert("That file is not a seating plan.", "Can't open file");
     return;
   }
-  openExistingProject(parsed);
+  openExistingProject(parsed.trashedAt ? withoutTrash(parsed) : parsed);
 }
 
 async function loadImage(event: React.ChangeEvent<HTMLInputElement>) {
@@ -446,6 +482,7 @@ async function loadImage(event: React.ChangeEvent<HTMLInputElement>) {
       opacity: 0.45,
       locked: false,
       hidden: false,
+      above: true,
       x: frame.minX,
       y: frame.minY,
       width: Math.max(1, frame.maxX - frame.minX),
@@ -516,20 +553,47 @@ function QuickAdd({ onClose }: { onClose: () => void }) {
   );
 }
 
+type LocalRow = { id: string; name: string; updatedAt: string; action: "trash" | "remove" };
+
 function Projects({ onClose }: { onClose: () => void }) {
   const cloud = useCloudSession();
-  const [rows, setRows] = useState<{ id: string; name: string; updatedAt: string }[]>([]);
-  const [cloudRows, setCloudRows] = useState<{ id: string; name: string; updatedAt: string }[]>([]);
+  const [rows, setRows] = useState<LocalRow[]>([]);
+  const [cloudRows, setCloudRows] = useState<CloudProjectSummary[]>([]);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    void listProjects().then(setRows);
+    let cancel = false;
+    void (async () => {
+      const listed = await listProjects();
+      const user = cloud.user;
+      const decorated: LocalRow[] = [];
+      for (const row of listed) {
+        let action: LocalRow["action"] = "trash";
+        if (user && isCloudLinked(row.id)) {
+          const members = await readMembers(row.id).catch(() => null);
+          action = planMenuAction({ cloudLinked: true, ownerEmail: members?.ownerEmail ?? null, userEmail: user.email });
+        }
+        decorated.push({ ...row, action });
+      }
+      if (!cancel) setRows(decorated);
+    })();
     if (cloud.user) {
-      void listCloudProjects(cloud.user.email).then(setCloudRows).catch(() => setCloudRows([]));
+      void listCloudProjects(cloud.user.email)
+        .then((listed) => {
+          if (!cancel) setCloudRows(listed.filter((row) => !row.trashedAt && !isCloudDismissed(row.id)));
+        })
+        .catch(() => {
+          if (!cancel) setCloudRows([]);
+        });
     }
-  }, [cloud.user]);
+    return () => {
+      cancel = true;
+    };
+  }, [cloud.user, revision]);
+  const reload = () => setRevision((value) => value + 1);
   const openLocal = (id: string) => {
     confirmReplace("Open this project? Unsaved changes stay in Recent projects.", () => {
       void loadProject(id).then((loaded) => {
-        if (loaded) openExistingProject(loaded);
+        if (loaded && !loaded.trashedAt) openExistingProject(loaded);
         onClose();
       });
     });
@@ -537,12 +601,25 @@ function Projects({ onClose }: { onClose: () => void }) {
   const openCloud = (id: string) => {
     confirmReplace("Open this project? Unsaved changes stay in Recent projects.", () => {
       void loadCloudProject(id).then((loaded) => {
-        if (!loaded) return;
+        if (!loaded || loaded.trashedAt) return;
         markCloudLinked(loaded.id);
         patchCloudSession({ linkedId: loaded.id });
         openExistingProject(loaded);
         onClose();
       });
+    });
+  };
+  const actOnLocal = (row: LocalRow) => {
+    if (row.action === "remove") {
+      void removeFromList(row.name, row.id).then(reload);
+      return;
+    }
+    void confirmTrash(row.name).then(async (ok) => {
+      if (!ok) return;
+      const loaded = row.id === useStore.getState().doc.id ? useStore.getState().doc : await loadProject(row.id);
+      if (!loaded) return;
+      await trashDocument(loaded, { push: Boolean(cloud.user) && isCloudLinked(loaded.id) });
+      reload();
     });
   };
   return (
@@ -554,14 +631,37 @@ function Projects({ onClose }: { onClose: () => void }) {
             <p className="menu-label">In the cloud</p>
             {cloudRows.length === 0 && <p className="muted">No cloud projects yet.</p>}
             <ul className="project-list">
-              {cloudRows.map((row) => (
-                <li key={row.id}>
-                  <button type="button" onClick={() => openCloud(row.id)}>
-                    <strong>{row.name}</strong>
-                    <span>{row.updatedAt ? new Date(row.updatedAt).toLocaleString() : "Cloud"}</span>
-                  </button>
-                </li>
-              ))}
+              {cloudRows.map((row) => {
+                const mine = emailKey(row.ownerEmail) === emailKey(cloud.user?.email ?? "");
+                return (
+                  <li key={row.id} className="project-row">
+                    <button type="button" onClick={() => openCloud(row.id)}>
+                      <strong>{row.name}</strong>
+                      <span>{row.updatedAt ? new Date(row.updatedAt).toLocaleString() : "Cloud"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="row-action"
+                      aria-label={mine ? `Move ${row.name} to Trash` : `Remove ${row.name} from my list`}
+                      onClick={() => {
+                        if (!mine) {
+                          void removeFromList(row.name, row.id).then(reload);
+                          return;
+                        }
+                        void confirmTrash(row.name).then(async (ok) => {
+                          if (!ok) return;
+                          const loaded = await loadCloudProject(row.id);
+                          if (!loaded) return;
+                          await trashDocument(row.id === useStore.getState().doc.id ? useStore.getState().doc : loaded, { push: true });
+                          reload();
+                        });
+                      }}
+                    >
+                      {mine ? "Trash" : "Remove"}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}
@@ -569,10 +669,18 @@ function Projects({ onClose }: { onClose: () => void }) {
         {rows.length === 0 && <p className="muted">Nothing else is saved in this browser yet.</p>}
         <ul className="project-list">
           {rows.map((row) => (
-            <li key={row.id}>
+            <li key={row.id} className="project-row">
               <button type="button" onClick={() => openLocal(row.id)}>
                 <strong>{row.name}</strong>
                 <span>{new Date(row.updatedAt).toLocaleString()}</span>
+              </button>
+              <button
+                type="button"
+                className="row-action"
+                aria-label={row.action === "remove" ? `Remove ${row.name} from my list` : `Move ${row.name} to Trash`}
+                onClick={() => actOnLocal(row)}
+              >
+                {row.action === "remove" ? "Remove" : "Trash"}
               </button>
             </li>
           ))}
@@ -585,6 +693,247 @@ function Projects({ onClose }: { onClose: () => void }) {
       </div>
     </Modal>
   );
+}
+
+function TemplateChooser({ onClose }: { onClose: () => void }) {
+  const open = (message: string, create: () => ProjectDocument) => {
+    confirmNew(message, () => {
+      onClose();
+      useStore.getState().replace(create());
+    });
+  };
+  return (
+    <Modal label="New from template" onClose={onClose}>
+      <div className="dialog-form">
+        <h2>New from template</h2>
+        <button type="button" onClick={() => open("Open the venue wedding plan?", () => createVenueProject())}>
+          Venue wedding plan
+        </button>
+        <button type="button" onClick={() => open("Open the Lithos rehearsal dinner?", () => createLithosProject())}>
+          Lithos rehearsal dinner
+        </button>
+        <div className="dialog-actions">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function TrashDialog({ onClose }: { onClose: () => void }) {
+  const cloud = useCloudSession();
+  const [localRows, setLocalRows] = useState<{ id: string; name: string; updatedAt: string }[]>([]);
+  const [cloudRows, setCloudRows] = useState<CloudProjectSummary[]>([]);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let cancel = false;
+    void (async () => {
+      if (cloud.user) {
+        const listed = await listCloudProjects(cloud.user.email).catch(() => []);
+        const mine = listed.filter((row) => row.trashedAt && emailKey(row.ownerEmail) === emailKey(cloud.user?.email ?? ""));
+        for (const row of mine) {
+          const copy = await loadProject(row.id);
+          if (copy && !copy.trashedAt && row.trashedAt && copy.id !== useStore.getState().doc.id) {
+            await saveProject({ ...copy, trashedAt: row.trashedAt, updatedAt: row.updatedAt || copy.updatedAt });
+          }
+        }
+        if (!cancel) setCloudRows(mine);
+      }
+      const trashed = await listTrashedProjects();
+      if (!cancel) setLocalRows(trashed.map((row) => ({ id: row.id, name: row.name, updatedAt: row.updatedAt })));
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [cloud.user, revision]);
+  const cloudIds = new Set(cloudRows.map((row) => row.id));
+  const deviceRows = localRows.filter((row) => !cloudIds.has(row.id));
+  const reload = () => setRevision((value) => value + 1);
+  const leaveIfOpen = async (id: string) => {
+    if (useStore.getState().doc.id !== id) return;
+    const next = await projectToOpenAfterTrash(id);
+    if (next) openExistingProject(next);
+    else useStore.getState().replace(createBlankProject());
+  };
+  return (
+    <Modal label="Trash" onClose={onClose}>
+      <div className="dialog-form">
+        <h2>Trash</h2>
+        {deviceRows.length === 0 && cloudRows.length === 0 && <p className="muted">Trash is empty.</p>}
+        {cloudRows.length > 0 && <p className="menu-label">In the cloud</p>}
+        <ul className="project-list">
+          {cloudRows.map((row) => (
+            <li key={row.id} className="project-row">
+              <button type="button" onClick={() => void restoreCloud(row.id).then(onClose)}>
+                <strong>{row.name}</strong>
+                <span>Restore</span>
+              </button>
+              <button
+                type="button"
+                className="row-action"
+                aria-label={`Delete ${row.name} permanently`}
+                onClick={() =>
+                  void confirmPermanent(row.name).then(async (ok) => {
+                    if (!ok) return;
+                    await deleteCloudProject(row.id).catch(() => undefined);
+                    await deleteProject(row.id).catch(() => undefined);
+                    forgetCloudLink(row.id);
+                    await leaveIfOpen(row.id);
+                    reload();
+                  })
+                }
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+        {deviceRows.length > 0 && <p className="menu-label">On this device</p>}
+        <ul className="project-list">
+          {deviceRows.map((row) => (
+            <li key={row.id} className="project-row">
+              <button type="button" onClick={() => void restoreLocal(row.id).then(onClose)}>
+                <strong>{row.name}</strong>
+                <span>Restore</span>
+              </button>
+              <button
+                type="button"
+                className="row-action"
+                aria-label={`Delete ${row.name} permanently`}
+                onClick={() =>
+                  void confirmPermanent(row.name).then(async (ok) => {
+                    if (!ok) return;
+                    await deleteProject(row.id);
+                    forgetCloudLink(row.id);
+                    await leaveIfOpen(row.id);
+                    reload();
+                  })
+                }
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="danger"
+            disabled={deviceRows.length === 0 && cloudRows.length === 0}
+            onClick={() =>
+              void askConfirm("Empty the trash? Plans in it are deleted permanently.", {
+                title: "Empty trash",
+                confirmLabel: "Empty trash",
+                danger: true,
+              }).then(async (ok) => {
+                if (!ok) return;
+                const openId = useStore.getState().doc.id;
+                const closing = localRows.some((row) => row.id === openId) || cloudRows.some((row) => row.id === openId);
+                await emptyLocalTrash();
+                for (const row of cloudRows) await deleteCloudProject(row.id).catch(() => undefined);
+                if (closing) await leaveIfOpen(openId);
+                reload();
+              })
+            }
+          >
+            Empty trash
+          </button>
+          <button type="button" className="primary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function confirmTrash(name: string): Promise<boolean> {
+  return askConfirm(`Move “${name}” to Trash? You can restore it later.`, {
+    title: "Move to Trash",
+    confirmLabel: "Move to Trash",
+    danger: true,
+  });
+}
+
+function confirmPermanent(name: string): Promise<boolean> {
+  return askConfirm(`Delete “${name}” permanently?`, {
+    title: "Delete permanently",
+    confirmLabel: "Delete permanently",
+    danger: true,
+  });
+}
+
+async function removeFromList(name: string, id: string): Promise<void> {
+  const ok = await askConfirm(`Remove “${name}” from your list? The owner keeps the shared plan.`, {
+    title: "Remove from my list",
+    confirmLabel: "Remove",
+  });
+  if (!ok) return;
+  dismissCloudProject(id);
+  if (useStore.getState().doc.id === id) patchCloudSession({ linkedId: null });
+}
+
+async function restoreLocal(id: string): Promise<void> {
+  const loaded = await loadProject(id);
+  if (!loaded) return;
+  const restored = withoutTrash(loaded);
+  await saveProject(restored);
+  openExistingProject(restored);
+}
+
+async function restoreCloud(id: string): Promise<void> {
+  const loaded = await loadCloudProject(id);
+  if (!loaded) return;
+  const restored = withoutTrash(loaded);
+  await pushProject(restored);
+  await saveProject(restored);
+  markCloudLinked(restored.id);
+  patchCloudSession({ linkedId: restored.id });
+  openExistingProject(restored);
+}
+
+async function trashDocument(doc: ProjectDocument, options: { push: boolean }): Promise<void> {
+  const release = holdCloudPushes();
+  try {
+    const current = useStore.getState().doc.id === doc.id ? useStore.getState().doc : doc;
+    const trashed = withTrashed(current);
+    forgetCloudLink(current.id);
+    if (useStore.getState().doc.id === current.id) {
+      patchCloudSession({ linkedId: null });
+      useStore.getState().replace(trashed);
+    }
+    await saveProject(trashed);
+    if (options.push) await pushProject(trashed).catch(() => undefined);
+    if (useStore.getState().doc.id === current.id) {
+      const next = await projectToOpenAfterTrash(current.id);
+      if (useStore.getState().doc.id !== current.id) return;
+      if (next) openExistingProject(next);
+      else useStore.getState().replace(createBlankProject());
+    }
+  } catch {
+    void askAlert("The plan could not be moved to Trash.", "Trash failed");
+  } finally {
+    release();
+  }
+}
+
+async function trashOrRemoveCurrent(user: CloudUser | null): Promise<void> {
+  const current = useStore.getState().doc;
+  const linked = Boolean(user) && isCloudLinked(current.id);
+  if (linked && user) {
+    const members = await readMembers(current.id).catch(() => null);
+    const action = planMenuAction({ cloudLinked: true, ownerEmail: members?.ownerEmail ?? null, userEmail: user.email });
+    if (action === "remove") {
+      await removeFromList(current.name, current.id);
+      return;
+    }
+  }
+  const latest = useStore.getState().doc;
+  if (latest.id !== current.id) return;
+  if (!(await confirmTrash(latest.name)) || useStore.getState().doc.id !== latest.id) return;
+  await trashDocument(useStore.getState().doc, { push: linked });
 }
 
 function DistancePrompt() {

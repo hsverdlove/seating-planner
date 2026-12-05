@@ -241,7 +241,7 @@ function MultiTableFields({ tables }: { tables: TableItem[] }) {
               }}
               onChange={(event) => apply((doc, id) => updateTable(doc, id, { endChairs: event.target.checked }))}
             />
-            Chairs on the short ends
+            Seats on the short ends
           </label>
         </>
       )}
@@ -312,16 +312,14 @@ function TableFields({ table }: { table: TableItem }) {
             />
             One-sided seating
           </label>
-          {table.oneSided && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={table.endChairs}
-                onChange={(event) => commit((doc) => updateTable(doc, table.id, { endChairs: event.target.checked }))}
-              />
-              Chairs on the short ends
-            </label>
-          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={table.endChairs}
+              onChange={(event) => commit((doc) => updateTable(doc, table.id, { endChairs: event.target.checked }))}
+            />
+            Seats on the short ends
+          </label>
         </>
       )}
       <div className="split">
@@ -551,11 +549,43 @@ function UnderlayFields() {
         />
         Hide image
       </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={underlay.above !== false}
+          onChange={(event) =>
+            useStore.getState().commit((doc) => (doc.underlay ? setUnderlay(doc, { ...doc.underlay, above: event.target.checked }) : doc))
+          }
+        />
+        Show above the plan
+      </label>
+      <div className="split">
+        <DraftNumber
+          label="Width (ft)"
+          value={round1(underlay.width)}
+          step={0.5}
+          onCommit={(width) =>
+            useStore.getState().commit((doc) => (doc.underlay ? setUnderlay(doc, { ...doc.underlay, width: Math.max(1, width) }) : doc))
+          }
+        />
+        <DraftNumber
+          label="X (ft)"
+          value={round1(underlay.x)}
+          step={0.5}
+          onCommit={(x) => useStore.getState().commit((doc) => (doc.underlay ? setUnderlay(doc, { ...doc.underlay, x }) : doc))}
+        />
+      </div>
+      <DraftNumber
+        label="Y (ft)"
+        value={round1(underlay.y)}
+        step={0.5}
+        onCommit={(y) => useStore.getState().commit((doc) => (doc.underlay ? setUnderlay(doc, { ...doc.underlay, y }) : doc))}
+      />
       <button
         type="button"
         onClick={() => useStore.getState().patchUi({ tool: "calibrate", calibratePoints: [], selection: ["underlay"] })}
       >
-        Calibrate scale
+        Set scale
       </button>
       <button type="button" className="danger" onClick={() => useStore.getState().commit((doc) => setUnderlay(doc, null))}>
         Remove image

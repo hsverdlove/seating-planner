@@ -9,7 +9,7 @@ import { PrintView } from "./components/PrintView";
 import { Properties } from "./components/Properties";
 import { Toolbar } from "./components/Toolbar";
 import { deleteItems, duplicateItems, moveVertex, translateItems } from "./model/ops";
-import { LAST_PROJECT_KEY, loadProject, saveProject } from "./persistence/db";
+import { LAST_PROJECT_KEY, listProjects, loadProject, saveProject } from "./persistence/db";
 import { openExistingProject } from "./state/open";
 import { useStore } from "./state/store";
 
@@ -26,7 +26,12 @@ export function App() {
         const id = localStorage.getItem(LAST_PROJECT_KEY);
         if (id) {
           const saved = await loadProject(id);
-          if (saved && !cancel) openExistingProject(saved);
+          if (saved && !saved.trashedAt && !cancel) openExistingProject(saved);
+          else if (saved?.trashedAt && !cancel) {
+            const recent = await listProjects();
+            const next = recent[0] ? await loadProject(recent[0].id) : null;
+            if (next && !next.trashedAt && !cancel) openExistingProject(next);
+          }
         }
       } catch {
         // Keep the starter plan if storage is unavailable.

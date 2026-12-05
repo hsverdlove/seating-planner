@@ -10,7 +10,7 @@ import { hoverTableTitle, seatingSummary } from "../model/seating";
 import { clientToWorld, fitView, zoomAt } from "../lib/view";
 import { boundaryFrame, itemBox, stageSize, tableBox } from "../model/measure";
 import { addWall, chairsFor, moveVertex, placeAt, rotateItem, setTableNumber, translateItems } from "../model/ops";
-import type { ProjectDocument, TableItem, Vec, VenueElement } from "../model/types";
+import type { ProjectDocument, TableItem, Underlay, Vec, VenueElement } from "../model/types";
 import { useStore, type Viewport } from "../state/store";
 
 type Tip = { kind: "table"; id: string; x: number; y: number } | { kind: "chair"; id: string; chair: number; x: number; y: number };
@@ -650,16 +650,8 @@ export function FloorPlan() {
       >
         <rect className="catch" width="100%" height="100%" fill="transparent" />
         <g transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
-          {visualDoc.underlay && !visualDoc.underlay.hidden && (
-            <image
-              href={visualDoc.underlay.dataUrl}
-              x={visualDoc.underlay.x}
-              y={visualDoc.underlay.y}
-              width={visualDoc.underlay.width}
-              height={visualDoc.underlay.width * (visualDoc.underlay.naturalHeight / visualDoc.underlay.naturalWidth)}
-              opacity={visualDoc.underlay.opacity}
-              pointerEvents="none"
-            />
+          {visualDoc.underlay && !visualDoc.underlay.hidden && visualDoc.underlay.above === false && (
+            <TraceImage underlay={visualDoc.underlay} />
           )}
           <polygon data-role="floor" points={points} className="floor" />
           <polyline data-id="boundary" points={`${points} ${boundary[0].x},${boundary[0].y}`} className="boundary-hit" />
@@ -696,6 +688,9 @@ export function FloorPlan() {
             />
           ))}
           <polygon points={points} className="boundary" pointerEvents="none" />
+          {visualDoc.underlay && !visualDoc.underlay.hidden && visualDoc.underlay.above !== false && (
+            <TraceImage underlay={visualDoc.underlay} />
+          )}
           {selected.has("boundary") &&
             boundary.map((point, index) => (
               <circle
@@ -1132,5 +1127,20 @@ function WindowGraphic({ width }: { width: number }) {
       <line x1={-width / 6} x2={-width / 6} y1={-0.45} y2={0.45} />
       <line x1={width / 6} x2={width / 6} y1={-0.45} y2={0.45} />
     </g>
+  );
+}
+
+function TraceImage({ underlay }: { underlay: Underlay }) {
+  const height = underlay.width * (underlay.naturalHeight / Math.max(1, underlay.naturalWidth));
+  return (
+    <image
+      href={underlay.dataUrl}
+      x={underlay.x}
+      y={underlay.y}
+      width={underlay.width}
+      height={height}
+      opacity={underlay.opacity}
+      pointerEvents="none"
+    />
   );
 }

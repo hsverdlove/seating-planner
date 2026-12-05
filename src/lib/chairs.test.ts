@@ -102,16 +102,37 @@ describe("layoutChairs", () => {
     expect(chairs.some((chair) => chair.y < -2.5 / 2)).toBe(false);
   });
 
-  it("uses all four sides of a normal rectangle", () => {
+  it("uses all four sides of a rectangle when end chairs are on", () => {
     const chairs = layoutChairs(
-      { shape: "rect", width: 6, height: 2.5, minCapacity: 10, oneSided: false },
+      { shape: "rect", width: 6, height: 2.5, minCapacity: 10, oneSided: false, endChairs: true },
       0,
     );
     expect(chairs).toHaveLength(10);
+    expect(chairs[0]?.y).toBeGreaterThan(1.25);
     expect(chairs.some((chair) => chair.y > 1.25 && Math.abs(chair.x) <= 3)).toBe(true);
     expect(chairs.some((chair) => chair.y < -1.25 && Math.abs(chair.x) <= 3)).toBe(true);
     expect(chairs.some((chair) => chair.x > 3)).toBe(true);
     expect(chairs.some((chair) => chair.x < -3)).toBe(true);
+  });
+
+  it("keeps a new rectangle on its long sides", () => {
+    const wide = layoutChairs(
+      { shape: "rect", width: 12, height: 3, minCapacity: 12, oneSided: false, endChairs: false },
+      0,
+    );
+    expect(wide).toHaveLength(12);
+    expect(wide.some((chair) => Math.abs(chair.x) > 6)).toBe(false);
+    expect(wide.some((chair) => chair.y > 1.5)).toBe(true);
+    expect(wide.some((chair) => chair.y < -1.5)).toBe(true);
+
+    const tall = layoutChairs(
+      { shape: "rect", width: 3, height: 16, minCapacity: 16, oneSided: false, endChairs: false },
+      0,
+    );
+    expect(tall).toHaveLength(16);
+    expect(tall.some((chair) => Math.abs(chair.y) > 8)).toBe(false);
+    expect(tall.some((chair) => chair.x > 1.5)).toBe(true);
+    expect(tall.some((chair) => chair.x < -1.5)).toBe(true);
   });
 
   it("returns no chairs when the minimum and the assignment are both zero", () => {

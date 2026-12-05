@@ -2,10 +2,13 @@ import { createId } from "./ids";
 import { SCHEMA_VERSION, type GuestGroup, type Person, type ProjectDocument, type TableItem, type Underlay, type Vec, type VenueElement } from "./types";
 
 /**
- * Read a saved plan. Schema 1 and 2 use the same fields: each guest has an id,
- * groups point at those ids, and tables store seat ids. Loading stamps the
- * current version and keeps every person, even when two share a name.
- * IndexedDB, opened JSON files, and Firestore snapshots all come through here.
+ * Read a saved plan. Schema 1 and 2 use the same guest fields: each guest has an id,
+ * groups point at those ids, and tables store seat ids. A repeated name stays a
+ * different guest. Schema 3 records short-end seats. Older two-sided rectangles
+ * were drawn with those seats, so they load with end chairs on. One-sided tables
+ * keep the flag they stored. Loading stamps the current version and does not
+ * change updatedAt. IndexedDB, opened JSON files, and Firestore snapshots all
+ * come through here.
  */
 export function parseProject(value: unknown): ProjectDocument | null {
   if (!value || typeof value !== "object") return null;
@@ -16,6 +19,8 @@ export function parseProject(value: unknown): ProjectDocument | null {
   const settings = raw.settings;
   const people = Array.isArray(raw.people) ? raw.people.map(parsePerson).filter((person): person is Person => person !== null) : [];
   const groups = Array.isArray(raw.groups) ? raw.groups.map(parseGroup).filter((group): group is GuestGroup => group !== null) : [];
+  const incomingVersion = typeof raw.schemaVersion === "number" ? raw.schemaVersion : 0;
+  const trashedAt = typeof raw.trashedAt === "string" && raw.trashedAt ? raw.trashedAt : undefined;
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : createId("project"),
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name : "Untitled event",
@@ -29,10 +34,11 @@ export function parseProject(value: unknown): ProjectDocument | null {
     },
     boundary,
     underlay: parseUnderlay(raw.underlay),
-    tables: raw.tables.map(parseTable).filter((table): table is TableItem => table !== null),
+    tables: raw.tables.map((table) => parseTable(table, incomingVersion < 3)).filter((table): table is TableItem => table !== null),
     elements: raw.elements.map(parseElement).filter((element): element is VenueElement => element !== null),
     people,
     groups,
+    ...(trashedAt ? { trashedAt } : {}),
   };
 }
 
@@ -77,13 +83,15 @@ function num(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function parseTable(value: unknown): TableItem | null {
+function parseTable(value: unknown, legacyHeads: boolean): TableItem | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<TableItem>;
   if (typeof raw.id !== "string") return null;
   const shape = raw.shape === "oval" || raw.shape === "rect" || raw.shape === "round" ? raw.shape : null;
   if (!shape) return null;
   const width = Math.max(1, num(raw.width, 6));
+  const oneSided = raw.oneSided === true;
+  const endChairs = shape === "rect" && !oneSided && legacyHeads ? true : raw.endChairs === true;
   return {
     id: raw.id,
     shape,
@@ -97,8 +105,8 @@ function parseTable(value: unknown): TableItem | null {
     maxCapacity: Math.max(0, Math.round(num(raw.maxCapacity, 8))),
     number: raw.number === null || raw.number === undefined ? null : Math.round(num(raw.number, 0)),
     name: typeof raw.name === "string" ? raw.name : "",
-    oneSided: raw.oneSided === true,
-    endChairs: raw.endChairs === true,
+    oneSided,
+    endChairs,
     guestIds: Array.isArray(raw.guestIds) ? raw.guestIds.filter((id): id is string => typeof id === "string") : [],
   };
 }
@@ -117,6 +125,7 @@ function parseUnderlay(value: unknown): Underlay | null {
     width: Math.max(1, num(raw.width, 40)),
     naturalWidth: Math.max(1, num(raw.naturalWidth, 1)),
     naturalHeight: Math.max(1, num(raw.naturalHeight, 1)),
+    above: raw.above !== false,
   };
 }
 

@@ -51,11 +51,14 @@ describe("Harry's latest feedback", () => {
     expect(screen.getByRole("button", { name: "New project" })).toBeTruthy();
     const labels = [...document.querySelectorAll(".menu-pop button")].map((button) => button.textContent?.replace(/\s+/g, " ").trim());
     const recent = labels.indexOf("Recent projects");
+    const trash = labels.indexOf("Trash…");
     const print = labels.indexOf("Print…");
     const share = labels.indexOf("Share");
     const guests = labels.indexOf("Import guests");
+    expect(recent).toBeGreaterThan(-1);
+    expect(trash).toBeGreaterThan(recent);
     expect(print).toBeLessThan(guests);
-    expect(print).toBe(share === -1 ? recent + 1 : share + 1);
+    expect(print).toBe(share === -1 ? trash + 1 : share + 1);
   });
 
   it("opens the group dialog from an occupied chair and ignores an empty one", () => {

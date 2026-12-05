@@ -539,6 +539,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 fieldset { border: 1px solid var(--line); border-radius: 10px; }
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 50dvh; overflow: auto; }
 .project-list > li > button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; background: #faf6f0; }
+.project-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: stretch; }
+.project-list > li.project-row > button.row-action { width: auto; background: transparent; align-self: center; white-space: nowrap; }
 .project-list span { color: var(--muted); font-size: 12px; }
 
 .chair-target, .table-target, .mobile-tabs, .print-root { display: none; }

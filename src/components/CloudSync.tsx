@@ -7,9 +7,22 @@ import {
   watchProject,
 } from "../firebase/api";
 import { isFirebaseConfigured } from "../firebase/config";
-import { isCloudLinked } from "../firebase/links";
+import { forgetCloudLink, isCloudLinked } from "../firebase/links";
 import { patchCloudSession, useCloudSession } from "../firebase/session";
+import { createBlankProject } from "../model/template";
+import { projectToOpenAfterTrash, saveProject } from "../persistence/db";
+import { openExistingProject } from "../state/open";
 import { useStore } from "../state/store";
+
+let cloudPushesHeld = 0;
+
+/** Skip the debounced cloud write while a plan is being moved to Trash. */
+export function holdCloudPushes(): () => void {
+  cloudPushesHeld += 1;
+  return () => {
+    cloudPushesHeld = Math.max(0, cloudPushesHeld - 1);
+  };
+}
 
 /**
  * Last-write-wins on the plan fields (`name`, `updatedAt`, `project`).
@@ -38,6 +51,25 @@ export function CloudSync() {
     const stopProject = watchProject(
       doc.id,
       (remote) => {
+        if (remote?.trashedAt) {
+          forgetCloudLink(doc.id);
+          patchCloudSession({ linkedId: null, status: "local" });
+          const local = useStore.getState().doc;
+          if (local.id === doc.id) {
+            const trashed = local.trashedAt
+              ? local
+              : { ...local, trashedAt: remote.trashedAt, updatedAt: remote.updatedAt || local.updatedAt };
+            useStore.getState().replace(trashed);
+            void (async () => {
+              await saveProject(trashed);
+              const next = await projectToOpenAfterTrash(doc.id);
+              if (useStore.getState().doc.id !== doc.id) return;
+              if (next) openExistingProject(next);
+              else useStore.getState().replace(createBlankProject());
+            })();
+          }
+          return;
+        }
         const local = useStore.getState().doc;
         if (remote && remote.updatedAt > local.updatedAt) useStore.getState().applyRemote(remote);
         else if (remote && remote.updatedAt < local.updatedAt) void pushProject(local).catch(() => patchCloudSession({ status: "offline" }));
@@ -63,7 +95,10 @@ export function CloudSync() {
     if (!cloud.user || armedId !== doc.id || !isCloudLinked(doc.id)) return;
     patchCloudSession({ status: "saving" });
     const timer = window.setTimeout(() => {
-      void pushProject(useStore.getState().doc)
+      if (cloudPushesHeld > 0) return;
+      const current = useStore.getState().doc;
+      if (current.trashedAt || !isCloudLinked(current.id)) return;
+      void pushProject(current)
         .then(() => patchCloudSession({ status: "synced" }))
         .catch(() => patchCloudSession({ status: "offline" }));
     }, 700);

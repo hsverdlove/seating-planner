@@ -2,6 +2,7 @@ import { filenameFromPrompt, suggestedProjectFilename } from "../lib/files";
 import type { ProjectDocument } from "../model/types";
 import { parseProject } from "../model/parse";
 import { markClean } from "../state/dirty";
+import { isTrashed, planToOpenAfterTrash } from "./trash";
 
 const DB_NAME = "seating-planner";
 const STORE = "projects";
@@ -42,7 +43,7 @@ export async function loadProject(id: string): Promise<ProjectDocument | null> {
   return parseProject(value);
 }
 
-export async function listProjects(): Promise<Pick<ProjectDocument, "id" | "name" | "updatedAt">[]> {
+async function readStoredProjects(): Promise<ProjectDocument[]> {
   const db = await openDb();
   const values = await new Promise<unknown[]>((resolve, reject) => {
     const tx = db.transaction(STORE, "readonly");
@@ -51,11 +52,58 @@ export async function listProjects(): Promise<Pick<ProjectDocument, "id" | "name
     request.onerror = () => reject(request.error);
   });
   db.close();
-  return values
-    .map((value) => parseProject(value))
-    .filter((doc): doc is ProjectDocument => doc !== null)
+  return values.map((value) => parseProject(value)).filter((doc): doc is ProjectDocument => doc !== null);
+}
+
+function byRecent(a: { updatedAt: string }, b: { updatedAt: string }): number {
+  return a.updatedAt < b.updatedAt ? 1 : -1;
+}
+
+export async function listProjects(): Promise<Pick<ProjectDocument, "id" | "name" | "updatedAt">[]> {
+  return (await readStoredProjects())
+    .filter((doc) => !isTrashed(doc))
     .map((doc) => ({ id: doc.id, name: doc.name, updatedAt: doc.updatedAt }))
-    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+    .sort(byRecent);
+}
+
+export async function listTrashedProjects(): Promise<Pick<ProjectDocument, "id" | "name" | "updatedAt" | "trashedAt">[]> {
+  return (await readStoredProjects())
+    .filter((doc) => isTrashed(doc))
+    .map((doc) => ({ id: doc.id, name: doc.name, updatedAt: doc.updatedAt, trashedAt: doc.trashedAt }))
+    .sort(byRecent);
+}
+
+/** Newest plan that is still live, other than the one that was just trashed. */
+export async function projectToOpenAfterTrash(closedId: string): Promise<ProjectDocument | null> {
+  const nextId = planToOpenAfterTrash(closedId, await listProjects());
+  if (!nextId) return null;
+  const next = await loadProject(nextId);
+  return next && !isTrashed(next) ? next : null;
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function emptyLocalTrash(): Promise<void> {
+  const trashed = (await readStoredProjects()).filter((doc) => isTrashed(doc));
+  if (trashed.length === 0) return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    for (const doc of trashed) store.delete(doc.id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
 }
 
 export function downloadNamedFile(filename: string, contents: string, type: string) {

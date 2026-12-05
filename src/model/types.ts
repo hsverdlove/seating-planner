@@ -10,9 +10,11 @@
 /**
  * 1: guests, groups, and seat lists were already stored by id.
  * 2: the same shape. A repeated name is a different guest, never a key.
- * Loading any older file stamps 2 without rewriting ids or assignments.
+ * 3: two-sided rectangles store whether seats sit on the short ends.
+ *    Plans from before 3 drew those seats, so they load with end chairs on.
+ *    One-sided tables keep the flag they stored. New rectangles use the long sides only.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface Vec {
   x: number;
@@ -135,6 +137,8 @@ export interface Underlay {
   width: number;
   naturalWidth: number;
   naturalHeight: number;
+  /** Drawn over the room and tables. Missing on older files, which means on top. */
+  above: boolean;
 }
 
 export interface ProjectSettings {
@@ -177,6 +181,8 @@ export interface ProjectDocument {
   elements: VenueElement[];
   people: Person[];
   groups: GuestGroup[];
+  /** Set when the plan is in Trash. Absent on a live plan. */
+  trashedAt?: string;
 }
 
 export type ElementKind = VenueElement["kind"];

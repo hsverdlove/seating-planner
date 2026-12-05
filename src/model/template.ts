@@ -202,5 +202,75 @@ export function venueUnderlayPlacement(dataUrl: string) {
     width: round(2026 / PX_PER_FOOT),
     naturalWidth: 2026,
     naturalHeight: 1700,
+    above: true,
+  };
+}
+
+/**
+ * Lithos rehearsal dinner, main private room, sketched from a portrait photo.
+ * Room is 40 ft wide by 52 ft deep, origin at the upper left, +y down.
+ * Rectangular tables are 3 ft wide with 2 ft of length per seat on the long sides
+ * and no seats on the short ends. 79 guests are not imported.
+ * Upper capacities are 12 + 16 + 14 + 14 + 12 + 12 = 80.
+ */
+export function createLithosProject(id = createId("project")): ProjectDocument {
+  const table = (
+    number: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    seats: number,
+  ): TableItem => ({
+    id: `lithos-table-${number}`,
+    shape: "rect",
+    x,
+    y,
+    rotation: 0,
+    width,
+    height,
+    sizeFromCapacity: false,
+    minCapacity: seats,
+    maxCapacity: seats,
+    number,
+    name: "",
+    oneSided: false,
+    endChairs: false,
+    guestIds: [],
+  });
+
+  return {
+    id,
+    name: "Lithos rehearsal dinner",
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: new Date().toISOString(),
+    settings: { gridSize: 1, snap: true, showGrid: true, layoutLocked: false },
+    boundary: [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 52 },
+      { x: 0, y: 52 },
+    ],
+    underlay: null,
+    tables: [
+      table(1, 15, 8, 12, 3, 12),
+      table(2, 33.5, 14, 3, 16, 16),
+      table(3, 7, 26, 3, 14, 14),
+      table(4, 18, 22, 3, 14, 14),
+      table(5, 29, 36, 12, 3, 12),
+      table(6, 29, 45, 12, 3, 12),
+    ],
+    elements: [
+      { id: "fireplace", kind: "bar", x: 20, y: 1.4, rotation: 0, width: 8, height: 1.6, label: "Fireplace" },
+      { id: "alcove-wall", kind: "wall", x1: 7, y1: 0, x2: 7, y2: 6, thickness: 0.5 },
+      { id: "alcove-label", kind: "label", x: 3.5, y: 3, rotation: 0, text: "Alcove", fontSize: 1.25 },
+      { id: "kitchen-door", kind: "door", x: 0, y: 32, rotation: 90, width: 3, double: false },
+      { id: "kitchen-label", kind: "label", x: 3.2, y: 32, rotation: 0, text: "Kitchen", fontSize: 1.25 },
+      { id: "entrance-door", kind: "door", x: 12, y: 52, rotation: 0, width: 4, double: true },
+      { id: "entrance-label", kind: "label", x: 12, y: 49.2, rotation: 0, text: "Entrance", fontSize: 1.25 },
+      { id: "servers", kind: "bar", x: 38.6, y: 22, rotation: 0, width: 1.75, height: 6, label: "Servers" },
+    ],
+    people: [],
+    groups: [],
   };
 }

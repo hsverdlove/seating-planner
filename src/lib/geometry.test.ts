@@ -111,6 +111,7 @@ describe("guides, walls, and calibration", () => {
       width: 100,
       naturalWidth: 100,
       naturalHeight: 50,
+      above: true,
     };
     const scaled = calibrateUnderlay(underlay, { x: 0, y: 0 }, { x: 100, y: 0 }, 50);
     expect(scaled.x).toBeCloseTo(0, 5);
